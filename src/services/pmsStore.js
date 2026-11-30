@@ -580,11 +580,15 @@ class PMSStore {
           r.roomTypeId = matchedRoom.roomTypeId;
           r.roomTypeName = matchedRoom.roomTypeName;
         } else {
-          // If the room was deleted, unlink from this reservation
-          r.roomId = '';
-          r.roomNumber = '';
-          if (r.status === 'in_house') {
-            r.status = 'checked_out';
+          // Only unlink if the room was explicitly deleted; never auto-check-out an in_house reservation
+          const isExplicitlyDeleted =
+            this.deletedRoomIds &&
+            (this.deletedRoomIds.has(String(r.roomId || '')) ||
+              this.deletedRoomIds.has(String(cleanNum || '')) ||
+              this.deletedRoomIds.has(`rm_${cleanNum}`));
+          if (isExplicitlyDeleted) {
+            r.roomId = '';
+            r.roomNumber = '';
           }
         }
       } else if (r.roomTypeId) {
