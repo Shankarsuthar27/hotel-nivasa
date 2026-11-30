@@ -318,28 +318,6 @@ export default function AddRoomModal({
             <DoorClosed size={15} />
             <span>Room by Room</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveMode('bulk')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '12px 2px',
-              fontSize: '13px',
-              fontWeight: activeMode === 'bulk' ? 600 : 500,
-              color: activeMode === 'bulk' ? '#2563EB' : '#64748B',
-              border: 'none',
-              borderBottom: activeMode === 'bulk' ? '2px solid #2563EB' : '2px solid transparent',
-              background: 'transparent',
-              cursor: 'pointer',
-              marginBottom: '-1px'
-            }}
-          >
-            <ClipboardList size={15} />
-            <span>Paste / Bulk Import</span>
-          </button>
         </div>
 
         {/* Form Body */}
@@ -693,7 +671,7 @@ export default function AddRoomModal({
                     <DoorClosed size={20} />
                   </div>
                   <span style={{ fontSize: '13.5px', color: '#64748B', fontWeight: 500 }}>
-                    No rooms added yet. Enter a room above or use Bulk Import.
+                    No rooms added yet. Enter a room above.
                   </span>
                 </div>
               ) : (

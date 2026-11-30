@@ -612,6 +612,8 @@ class PMSStore {
 
       // Determine canonical audit date string
       const rawIso = a.rawDate || normalizeDateStr(a.auditDate || a.date) || getTodayIsoDate();
+      // Exclude purged legacy night audit records (26 Nov 2026 and earlier)
+      if (rawIso && rawIso <= '2026-11-26') return;
       const dispDate = a.date && a.date.length >= 10 && !a.date.startsWith('20')
         ? a.date
         : formatDisplayDate(rawIso);

@@ -581,19 +581,7 @@ export async function executeNightAuditAtomic({
     });
   });
 
-  // 3. Calculate KPIs
-  const inHouseReservations = state.reservations.filter((r) => {
-    const st = (r.status || '').toLowerCase().replace(/[\s-]/g, '_');
-    return st === 'in_house';
-  });
-
-  const kpis = calculateNightAuditKPIs({
-    rooms: state.rooms,
-    occupiedRooms: inHouseReservations.length,
-    totalRoomTariffExclTax
-  });
-
-  // Checked out list for today (including same-day/early checkouts)
+  // 3. Checked out list for today (including same-day/early checkouts)
   const checkedOutReservations = state.reservations.filter((r) => {
     const st = (r.status || '').toLowerCase().replace(/[\s-]/g, '_');
     if (st !== 'checked_out') return false;
@@ -632,7 +620,7 @@ export async function executeNightAuditAtomic({
     const balanceVal = r2(Math.max(0, roomChargesVal + extraChargesVal + taxVal - paymentVal));
     return {
       room: r.roomNumber ? `Room ${r.roomNumber}` : '—',
-      folio: r.folioId || '—',
+      folio: folio?.folioNumber || (r.folioId ? String(r.folioId).toUpperCase() : '—'),
       guest: r.primaryGuest?.name || r.guestName || 'Guest',
       arrival: formatDisplayDate(r.checkInDate),
       departure: formatDisplayDate(r.checkOutDate),
@@ -644,6 +632,51 @@ export async function executeNightAuditAtomic({
       payment: paymentVal,
       balance: balanceVal
     };
+  });
+
+  // Include checked-out guests from today in roomChargesLedger if not already posted as stayover
+  const postedFolioKeys = new Set(roomChargesLedger.map((rc) => String(rc.folio || '').toUpperCase()));
+  checkedOutList.forEach((co) => {
+    const coFolioKey = String(co.folio || '').toUpperCase();
+    if (coFolioKey && postedFolioKeys.has(coFolioKey)) return;
+    if ((Number(co.roomCharges) || 0) <= 0 && (Number(co.tax) || 0) <= 0) return;
+
+    const nightsCnt = Math.max(1, Number(co.nights) || 1);
+    const perNightTariff = Math.round(((Number(co.roomCharges) || 0) / nightsCnt) * 100) / 100;
+    const perNightTax = Math.round(((Number(co.tax) || 0) / nightsCnt) * 100) / 100;
+    const cgst = Math.round((perNightTax / 2) * 100) / 100;
+    const sgst = Math.round((perNightTax - cgst) * 100) / 100;
+    const netRent = Math.round((perNightTariff + perNightTax) * 100) / 100;
+
+    totalRoomTariffExclTax = Math.round((totalRoomTariffExclTax + perNightTariff) * 100) / 100;
+    totalCGST = Math.round((totalCGST + cgst) * 100) / 100;
+    totalSGST = Math.round((totalSGST + sgst) * 100) / 100;
+    totalNetRevenue = Math.round((totalNetRevenue + netRent) * 100) / 100;
+
+    roomChargesLedger.push({
+      room: co.room,
+      folio: co.folio,
+      guest: co.guest,
+      nrmlTariff: perNightTariff,
+      ofrdTariff: perNightTariff,
+      cgst,
+      sgst,
+      totalTax: perNightTax,
+      totalRent: netRent,
+      note: 'Checked Out'
+    });
+  });
+
+  // Calculate KPIs using stayovers + today's checked-out rooms
+  const inHouseReservations = state.reservations.filter((r) => {
+    const st = (r.status || '').toLowerCase().replace(/[\s-]/g, '_');
+    return st === 'in_house';
+  });
+
+  const kpis = calculateNightAuditKPIs({
+    rooms: state.rooms,
+    occupiedRooms: Math.max(inHouseReservations.length, roomChargesLedger.length),
+    totalRoomTariffExclTax
   });
 
   const arrivedTodayReservations = state.reservations.filter((r) => {
