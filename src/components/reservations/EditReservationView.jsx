@@ -2888,6 +2888,8 @@ export default function EditReservationView({
                     <label>First Name <span className="required-star">*</span></label>
                     <input
                       type="text"
+                      name="pms_guest_first_noautofill"
+                      autoComplete="new-password"
                       className="edit-res-input"
                       value={guestForm.firstName}
                       disabled={isLocked}
@@ -2900,6 +2902,8 @@ export default function EditReservationView({
                     <label>Last Name</label>
                     <input
                       type="text"
+                      name="pms_guest_last_noautofill"
+                      autoComplete="new-password"
                       className="edit-res-input"
                       value={guestForm.lastName}
                       disabled={isLocked}
@@ -2917,6 +2921,8 @@ export default function EditReservationView({
                       </div>
                       <input
                         type="tel"
+                        name="pms_guest_mobile_noautofill"
+                        autoComplete="new-password"
                         className="edit-res-phone-input"
                         value={guestForm.mobile}
                         disabled={isLocked}
@@ -2937,6 +2943,8 @@ export default function EditReservationView({
                     <label>Email</label>
                     <input
                       type="email"
+                      name="pms_guest_email_noautofill"
+                      autoComplete="new-password"
                       className="edit-res-input"
                       value={guestForm.email}
                       disabled={isLocked}

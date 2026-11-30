@@ -1749,6 +1749,8 @@ export default function AddReservationView({
                 </label>
                 <input
                   type="text"
+                  name="pms_add_guest_first_noautofill"
+                  autoComplete="new-password"
                   className="guest-input"
                   placeholder="Enter first name"
                   value={firstName}
@@ -1760,6 +1762,8 @@ export default function AddReservationView({
                 <label className="guest-field-label">Last Name</label>
                 <input
                   type="text"
+                  name="pms_add_guest_last_noautofill"
+                  autoComplete="new-password"
                   className="guest-input"
                   placeholder="Enter last name"
                   value={lastName}
