@@ -773,6 +773,7 @@ export default function AddReservationView({
   // Billing & Advance Payment State
   const [taxExempt, setTaxExempt] = useState(false);
   const [billTo, setBillTo] = useState('Guest');
+  const [isManualCompany, setIsManualCompany] = useState(false);
   const [company, setCompany] = useState('');
   const [guestGstin, setGuestGstin] = useState('');
   const [collectAdvance, setCollectAdvance] = useState(false);
@@ -1954,16 +1955,47 @@ export default function AddReservationView({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
               <div className="add-res-billto-row">
                 <span className="add-res-billto-label">Company</span>
-                <select
-                  className="add-res-input"
-                  style={{ fontSize: '13px', padding: '6px 10px', height: '34px' }}
-                  value={company}
-                  onChange={(e) => setCompany(e.target.value)}
-                >
-                  <option value="">Select Company</option>
-                  <option value="tcs">Tata Consultancy Services</option>
-                  <option value="infosys">Infosys Limited</option>
-                </select>
+                {(() => {
+                  const compVal = company || '';
+                  const isCustomCompany = Boolean(compVal && compVal !== 'tcs' && compVal !== 'infosys');
+                  const showManual = isManualCompany || isCustomCompany;
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
+                      <select
+                        className="add-res-input"
+                        style={{ fontSize: '13px', padding: '6px 10px', height: '34px' }}
+                        value={showManual ? '__manual__' : compVal}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '__manual__') {
+                            setIsManualCompany(true);
+                            if (compVal === 'tcs' || compVal === 'infosys') {
+                              setCompany('');
+                            }
+                          } else {
+                            setIsManualCompany(false);
+                            setCompany(val);
+                          }
+                        }}
+                      >
+                        <option value="">Select Company</option>
+                        <option value="tcs">Tata Consultancy Services</option>
+                        <option value="infosys">Infosys Limited</option>
+                        <option value="__manual__">Other (Type Manually)</option>
+                      </select>
+                      {showManual && (
+                        <input
+                          type="text"
+                          className="add-res-input"
+                          style={{ fontSize: '13px', padding: '6px 10px', height: '34px' }}
+                          placeholder="Enter company name..."
+                          value={compVal}
+                          onChange={(e) => setCompany(e.target.value)}
+                        />
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
               <div className="add-res-billto-row">
                 <span className="add-res-billto-label">Guest GSTIN</span>

@@ -738,6 +738,7 @@ export default function EditReservationView({
     specialRequests: reservation.specialRequests || reservation.notes || '',
     applyToAllRooms: false
   });
+  const [isManualCompany, setIsManualCompany] = useState(false);
 
   // Keep bookingForm synced when currentRes updates
   useEffect(() => {
@@ -3319,16 +3320,49 @@ export default function EditReservationView({
 
                   <div className="edit-res-field">
                     <label>Select Company</label>
-                    <select
-                      className="edit-res-select"
-                      value={bookingForm.company}
-                      disabled={isLocked}
-                      onChange={(e) => setBookingForm({ ...bookingForm, company: e.target.value })}
-                    >
-                      <option value="">Select</option>
-                      <option value="tcs">Tata Consultancy Services</option>
-                      <option value="infosys">Infosys Limited</option>
-                    </select>
+                    {(() => {
+                      const compVal = bookingForm.company || '';
+                      const isCustomCompany = Boolean(compVal && compVal !== 'tcs' && compVal !== 'infosys');
+                      const showManual = isManualCompany || isCustomCompany;
+                      return (
+                        <>
+                          <select
+                            className="edit-res-select"
+                            value={showManual ? '__manual__' : compVal}
+                            disabled={isLocked}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === '__manual__') {
+                                setIsManualCompany(true);
+                                if (compVal === 'tcs' || compVal === 'infosys') {
+                                  setBookingForm({ ...bookingForm, company: '' });
+                                }
+                              } else {
+                                setIsManualCompany(false);
+                                setBookingForm({ ...bookingForm, company: val });
+                              }
+                            }}
+                          >
+                            <option value="">Select</option>
+                            <option value="tcs">Tata Consultancy Services</option>
+                            <option value="infosys">Infosys Limited</option>
+                            <option value="__manual__">Other (Type Manually)</option>
+                          </select>
+                          {showManual && (
+                            <input
+                              type="text"
+                              className="edit-res-input"
+                              style={{ marginTop: '8px' }}
+                              placeholder="Enter company name..."
+                              value={compVal}
+                              disabled={isLocked}
+                              readOnly={isLocked}
+                              onChange={(e) => setBookingForm({ ...bookingForm, company: e.target.value })}
+                            />
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
 
