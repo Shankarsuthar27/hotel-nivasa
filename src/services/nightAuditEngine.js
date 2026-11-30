@@ -232,19 +232,36 @@ export function scanShiftReconciliation(folios = {}, reservations = [], business
 
   const unsettledCheckoutFolios = [];
 
-  Object.values(folios || {}).forEach((folio) => {
+  const activeReservations = (reservations || []).filter((r) => r && !r.isDeleted);
+  const resByFolioOrId = new Map();
+  activeReservations.forEach((r) => {
+    if (r.folioId) resByFolioOrId.set(String(r.folioId), r);
+    if (r.id) resByFolioOrId.set(String(r.id), r);
+  });
+
+  Object.entries(folios || {}).forEach(([folioKey, folio]) => {
     if (!folio) return;
+    const linkedRes =
+      (folio.reservationId && resByFolioOrId.get(String(folio.reservationId))) ||
+      (folio.id && resByFolioOrId.get(String(folio.id))) ||
+      resByFolioOrId.get(String(folioKey)) ||
+      null;
+    if (!linkedRes) return;
+
     const transactions = Array.isArray(folio.transactions) ? folio.transactions : [];
 
     transactions.forEach((tx) => {
+      if (!tx || tx.isVoided) return;
       const txDate = normalizeDateStr(tx.date);
       if (txDate !== curDate) return;
 
-      const amt = Number(tx.amount) || 0;
+      const rawAmt = Number(tx.amount) || 0;
+      const amt = Math.abs(rawAmt);
       const type = (tx.type || '').toUpperCase();
+      const isCredit = type === 'PAYMENT' || String(tx.direction || '').toUpperCase() === 'CREDIT' || rawAmt < 0;
       const desc = (tx.desc || tx.description || '').toLowerCase();
 
-      if (type === 'ROOM_CHARGE' || type === 'CHARGE' || type === 'TARIFF') {
+      if (!isCredit && (type === 'ROOM_CHARGE' || type === 'CHARGE' || type === 'TARIFF' || type === 'ROOM_RENT' || type === 'ACCOMMODATION')) {
         if (desc.includes('food') || desc.includes('restaurant') || desc.includes('dining')) {
           outlets.restaurant.amount += amt;
           outlets.restaurant.txCount += 1;
@@ -264,7 +281,7 @@ export function scanShiftReconciliation(folios = {}, reservations = [], business
           outlets.extraCharges.amount += amt;
           outlets.extraCharges.txCount += 1;
         }
-      } else if (type === 'PAYMENT') {
+      } else if (isCredit) {
         const mode = (tx.paymentMethod || tx.mode || tx.desc || '').toLowerCase();
         if (mode.includes('cash')) {
           collections.cash.amount += amt;
@@ -286,15 +303,14 @@ export function scanShiftReconciliation(folios = {}, reservations = [], business
     });
 
     // Check for unsettled checkout folios
-    const res = (reservations || []).find((r) => r.folioId === folio.id);
-    if (res && res.status === 'checked_out') {
-      const bal = Number(folio.balance) || 0;
+    if (linkedRes && linkedRes.status === 'checked_out') {
+      const bal = Number(folio.balance ?? linkedRes.balanceDue) || 0;
       if (bal > 0.05) {
         unsettledCheckoutFolios.push({
-          folioId: folio.id,
-          reservationId: res.id,
-          guestName: res.primaryGuest?.name || res.guestName || 'Guest',
-          roomNumber: folio.roomNumber || res.roomNumber || '—',
+          folioId: folio.id || folioKey,
+          reservationId: linkedRes.id,
+          guestName: linkedRes.primaryGuest?.name || linkedRes.guestName || 'Guest',
+          roomNumber: folio.roomNumber || linkedRes.roomNumber || '—',
           balanceDue: bal
         });
       }
