@@ -141,8 +141,11 @@ export default function ReservationCard({
               <Bed size={20} className="text-blue-600 shrink-0" />
             </div>
             <div className="flex flex-col gap-1 flex-1 min-w-0">
-              <div className="cursor-pointer group/name inline-block w-fit">
-                <p className="small-title-4 font-bold text-[#1E293B] group-hover/name:text-blue-600 group-hover/name:underline transition-colors text-ellipsis overflow-hidden whitespace-nowrap">
+              <div className="cursor-pointer group/name max-w-full min-w-0">
+                <p
+                  className="small-title-4 font-bold text-[#1E293B] group-hover/name:text-blue-600 group-hover/name:underline transition-colors text-ellipsis overflow-hidden whitespace-nowrap"
+                  title={guestName}
+                >
                   {guestName}
                 </p>
               </div>

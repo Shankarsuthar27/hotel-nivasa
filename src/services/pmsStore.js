@@ -3632,7 +3632,7 @@ class PMSStore {
     return true;
   }
 
-  checkOutReservation(resId) {
+  checkOutReservation(resId, options = {}) {
     if (!resId) return { success: false, message: 'Reservation ID required' };
     const cleanId = typeof resId === 'object' ? (resId?.id || resId?.bookingReference) : resId;
     const cleanStr = String(cleanId || '').trim();
@@ -3672,8 +3672,11 @@ class PMSStore {
       return {
         ...r,
         status: 'checked_out',
+        checkOutDate: options?.updateCheckOutTime && options?.actualCheckOutDate ? options.actualCheckOutDate : r.checkOutDate,
+        checkOutTime: options?.updateCheckOutTime && options?.actualCheckOutTime ? options.actualCheckOutTime : (r.checkOutTime || '11:00'),
         checkedOutAt: nowIso,
-        actualCheckOutDate: this.property?.businessDate || nowIso.split('T')[0],
+        actualCheckOutDate: options?.actualCheckOutDate || this.property?.businessDate || nowIso.split('T')[0],
+        actualCheckOutTime: options?.actualCheckOutTime || getCurrentTimeString(),
         updatedAt: nowIso
       };
     });

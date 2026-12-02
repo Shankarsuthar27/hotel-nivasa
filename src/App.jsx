@@ -307,8 +307,8 @@ export default function App() {
     }
   };
 
-  const handleCheckOut = (resId) => {
-    const resResult = pmsStore.checkOutReservation(resId);
+  const handleCheckOut = (resId, checkOutOptions = {}) => {
+    const resResult = pmsStore.checkOutReservation(resId, checkOutOptions);
     const cleanId = typeof resId === 'object' ? (resId?.id || resId?.bookingReference) : resId;
     const res = state.reservations.find((r) => r.id === cleanId || r.bookingReference === cleanId);
     if (resResult && resResult.success === false) {

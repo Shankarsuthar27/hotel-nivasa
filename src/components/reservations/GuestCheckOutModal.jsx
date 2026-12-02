@@ -24,7 +24,35 @@ export default function GuestCheckOutModal({
   const [paymentModeError, setPaymentModeError] = useState(false);
   const [settlementRef, setSettlementRef] = useState('');
   const [isSettling, setIsSettling] = useState(false);
+  const [shouldUpdateCheckOutTime, setShouldUpdateCheckOutTime] = useState(true);
+  const [awaitingTimeChangeConfirm, setAwaitingTimeChangeConfirm] = useState(false);
   const paymentSelectRef = useRef(null);
+
+  const normalizeIso = (str) => {
+    if (!str) return '';
+    const clean = String(str).trim().split('T')[0].split(' ')[0];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+    if (/^\d{2}\/\d{2}\/\d{4}$/.test(clean)) {
+      const [dd, mm, yyyy] = clean.split('/');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    return '';
+  };
+
+  const formatDmy = (iso) => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '—';
+    const [y, m, d] = iso.split('-');
+    return `${d}/${m}/${y}`;
+  };
+
+  const now = new Date();
+  const currentDateIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const currentTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const scheduledDateIso = normalizeIso(reservation?.checkOutDate);
+  const scheduledTime = reservation?.checkOutTime || '11:00';
+  const dateTimeDiffers = Boolean(
+    scheduledDateIso && (currentDateIso !== scheduledDateIso || currentTime !== scheduledTime)
+  );
 
   const guestName = reservation?.primaryGuest?.name || 'Guest';
   const roomNumber = reservation?.roomNumber || '102';
@@ -68,9 +96,31 @@ export default function GuestCheckOutModal({
       return;
     }
 
-    if (onConfirmCheckOut) {
-      onConfirmCheckOut(reservation.id);
+    if (dateTimeDiffers) {
+      setAwaitingTimeChangeConfirm(true);
+      return;
     }
+
+    if (onConfirmCheckOut) {
+      onConfirmCheckOut(reservation.id, {
+        updateCheckOutTime: false,
+        actualCheckOutDate: currentDateIso,
+        actualCheckOutTime: currentTime
+      });
+    }
+    onClose();
+  };
+
+  const handleConfirmTimeAndCheckOut = () => {
+    if (!reservation) return;
+    if (onConfirmCheckOut) {
+      onConfirmCheckOut(reservation.id, {
+        updateCheckOutTime: shouldUpdateCheckOutTime,
+        actualCheckOutDate: currentDateIso,
+        actualCheckOutTime: currentTime
+      });
+    }
+    setAwaitingTimeChangeConfirm(false);
     onClose();
   };
 
@@ -80,6 +130,8 @@ export default function GuestCheckOutModal({
       setPaymentModeError(false);
       setSettlementRef('');
       setIsSettling(false);
+      setShouldUpdateCheckOutTime(true);
+      setAwaitingTimeChangeConfirm(false);
       document.body.classList.add('modal-open');
       const prev = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
@@ -431,6 +483,138 @@ export default function GuestCheckOutModal({
           </button>
         </div>
       </div>
+
+      {/* Separate Check-Out Date / Time Difference Confirmation Modal */}
+      {awaitingTimeChangeConfirm && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000001,
+            padding: '16px'
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            setAwaitingTimeChangeConfirm(false);
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: '470px',
+              background: '#ffffff',
+              borderRadius: '14px',
+              padding: '24px',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)',
+              border: '1px solid #e2e8f0'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', marginBottom: '14px' }}>
+              <div
+                style={{
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: '10px',
+                  background: '#fef3c7',
+                  color: '#d97706',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <AlertTriangle size={20} />
+              </div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: '1rem', fontWeight: 700, color: '#0f172a', lineHeight: 1.3 }}>
+                  Check-Out Date / Time Differs from Scheduled
+                </div>
+                <div style={{ fontSize: '0.84rem', color: '#475569', marginTop: '4px' }}>
+                  Scheduled: <strong>{formatDmy(scheduledDateIso)} at {scheduledTime}</strong> • Current: <strong>{formatDmy(currentDateIso)} at {currentTime}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '12px 14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+                fontSize: '0.86rem',
+                color: '#0f172a',
+                marginBottom: '18px'
+              }}
+            >
+              <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontWeight: shouldUpdateCheckOutTime ? 600 : 500 }}>
+                <input
+                  type="radio"
+                  name="checkoutTimeDecisionModal"
+                  checked={shouldUpdateCheckOutTime}
+                  onChange={() => setShouldUpdateCheckOutTime(true)}
+                />
+                <span>Update check-out date &amp; time to now ({formatDmy(currentDateIso)} at {currentTime})</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontWeight: !shouldUpdateCheckOutTime ? 600 : 500 }}>
+                <input
+                  type="radio"
+                  name="checkoutTimeDecisionModal"
+                  checked={!shouldUpdateCheckOutTime}
+                  onChange={() => setShouldUpdateCheckOutTime(false)}
+                />
+                <span>Keep previously set check-out ({formatDmy(scheduledDateIso)} at {scheduledTime})</span>
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={() => setAwaitingTimeChangeConfirm(false)}
+                style={{
+                  padding: '0.55rem 1.1rem',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                  color: '#475569',
+                  fontSize: '0.86rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmTimeAndCheckOut}
+                style={{
+                  padding: '0.55rem 1.25rem',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: '#2563eb',
+                  color: '#ffffff',
+                  fontSize: '0.86rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px'
+                }}
+              >
+                <LogOut size={15} />
+                <span>Confirm &amp; Check-Out</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 

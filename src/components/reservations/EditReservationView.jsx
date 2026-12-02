@@ -4200,11 +4200,11 @@ export default function EditReservationView({
             });
             setFolioVersion(v => v + 1);
           }}
-          onConfirmCheckOut={(resId) => {
-            pmsStore.checkOutReservation(resId);
+          onConfirmCheckOut={(resId, checkOutOptions) => {
+            pmsStore.checkOutReservation(resId, checkOutOptions);
             setShowCheckOutModal(false);
             setFolioVersion(v => v + 1);
-            if (onCheckOut) onCheckOut(resId);
+            if (onCheckOut) onCheckOut(resId, checkOutOptions);
           }}
         />
       )}

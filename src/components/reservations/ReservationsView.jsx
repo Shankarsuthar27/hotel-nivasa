@@ -702,8 +702,8 @@ export default function ReservationsView({
           onSettleFolio={(resId, mode, ref) => {
             if (onSettleFolio) onSettleFolio(resId, mode, ref);
           }}
-          onConfirmCheckOut={(resId) => {
-            if (onCheckOut) onCheckOut(resId);
+          onConfirmCheckOut={(resId, checkOutOptions) => {
+            if (onCheckOut) onCheckOut(resId, checkOutOptions);
             setCheckOutModalRes(null);
             setActiveTab('departures'); // Automatically transitions to Departures archive!
           }}
