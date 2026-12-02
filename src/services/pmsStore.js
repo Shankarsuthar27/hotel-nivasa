@@ -3648,6 +3648,9 @@ class PMSStore {
     });
 
     if (!res) return { success: false, message: 'Reservation not found' };
+    if (String(res.status || '').toLowerCase() === 'checked_out') {
+      return { success: true, alreadyCheckedOut: true, reservation: res, message: 'Already checked out' };
+    }
 
     // STRICT VALIDATION: PMS enforces folio settlement prior to departure!
     if (res.balanceDue > 0) {
@@ -3661,6 +3664,9 @@ class PMSStore {
     const targetId = res.id;
     const targetRef = res.bookingReference || `#${targetId}`;
     const guestName = res.primaryGuest?.name || res.guestName || 'Guest';
+    const shouldUpdateSched = Boolean(options?.updateCheckOutTime);
+    const effectiveActualDate = options?.actualCheckOutDate || this.property?.businessDate || nowIso.split('T')[0];
+    const effectiveActualTime = options?.actualCheckOutTime || getCurrentTimeString();
 
     this.reservations = this.reservations.map(r => {
       const isMatch = r.id === targetId ||
@@ -3669,14 +3675,30 @@ class PMSStore {
         r.bookingReference === cleanStr ||
         (cleanNum && (r.id === `res_${cleanNum}` || r.bookingReference === `#RES_${cleanNum}`));
       if (!isMatch) return r;
+
+      const nextCheckOutDate = shouldUpdateSched && effectiveActualDate ? effectiveActualDate : r.checkOutDate;
+      const nextCheckOutTime = shouldUpdateSched && effectiveActualTime ? effectiveActualTime : (r.checkOutTime || '11:00');
+      let nextNights = Number(r.nights) || 1;
+      if (shouldUpdateSched && nextCheckOutDate && r.checkInDate) {
+        const inIso = normalizeDateStr(r.checkInDate);
+        const outIso = normalizeDateStr(nextCheckOutDate);
+        if (inIso && outIso) {
+          const d1 = new Date(`${inIso}T00:00:00`);
+          const d2 = new Date(`${outIso}T00:00:00`);
+          const diff = Math.round((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24));
+          nextNights = Math.max(1, diff);
+        }
+      }
+
       return {
         ...r,
         status: 'checked_out',
-        checkOutDate: options?.updateCheckOutTime && options?.actualCheckOutDate ? options.actualCheckOutDate : r.checkOutDate,
-        checkOutTime: options?.updateCheckOutTime && options?.actualCheckOutTime ? options.actualCheckOutTime : (r.checkOutTime || '11:00'),
+        checkOutDate: nextCheckOutDate,
+        checkOutTime: nextCheckOutTime,
+        nights: nextNights,
         checkedOutAt: nowIso,
-        actualCheckOutDate: options?.actualCheckOutDate || this.property?.businessDate || nowIso.split('T')[0],
-        actualCheckOutTime: options?.actualCheckOutTime || getCurrentTimeString(),
+        actualCheckOutDate: effectiveActualDate,
+        actualCheckOutTime: effectiveActualTime,
         updatedAt: nowIso
       };
     });
@@ -3709,16 +3731,20 @@ class PMSStore {
     // Mark folio as closed if zero balance
     if (res.folioId && this.folios[res.folioId]) {
       this.folios[res.folioId].status = 'CLOSED';
+      if (shouldUpdateSched && effectiveActualDate) {
+        this.folios[res.folioId].checkOutDate = effectiveActualDate;
+        this.folios[res.folioId].checkOutTime = effectiveActualTime;
+      }
       this.folios[res.folioId].updatedAt = nowIso;
       this.syncDocToFirestore('folios', res.folioId, this.folios[res.folioId]);
     }
 
-    const checkoutDateStr = this.property?.businessDate || nowIso.split('T')[0];
+    const checkoutDateStr = effectiveActualDate;
     this.logAudit(
       'CHECK_OUT',
       'RESERVATION',
       targetRef,
-      `Guest ${guestName} checked out from Room ${res.roomNumber || 'Unassigned'}. Room auto-flagged DIRTY.`,
+      `Guest ${guestName} checked out from Room ${res.roomNumber || 'Unassigned'} (${effectiveActualDate} at ${effectiveActualTime}). Room auto-flagged DIRTY.`,
       this.currentUser?.name || 'HOTEL NIVASA',
       {
         actionType: 'CHECK_OUT',
@@ -3729,6 +3755,8 @@ class PMSStore {
         oldStatus: 'CHECKED_IN',
         newStatus: 'CHECKED_OUT',
         actualCheckOutDate: checkoutDateStr,
+        actualCheckOutTime: effectiveActualTime,
+        checkOutDateUpdated: shouldUpdateSched,
         folioStatus: 'CLOSED',
         affectedDates: [checkoutDateStr]
       }

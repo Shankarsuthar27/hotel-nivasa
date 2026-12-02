@@ -663,32 +663,56 @@ export default function ReservationCard({
             </div>
           </div>
 
-          <div className="w-full flex justify-between">
-            <div className="flex-1 flex justify-between">
-              <div className="w-[30%] flex flex-col">
-                <span className="small-title-2 text-black font-semibold">Rooms</span>
-                <span className="small-title-2 text-gray-700 font-medium">{roomsCount}</span>
+          <div className="w-full flex justify-between items-start gap-2">
+            <div className="flex-1 flex flex-col gap-1 min-w-0">
+              <span className="small-title-2 text-black font-semibold">
+                {roomsCount > 1 ? `Rooms (${roomsCount})` : 'Room'}
+              </span>
+              {(() => {
+                const rmNum = reservation.roomNumber || (reservation.roomId && reservation.roomId !== 'unassigned' ? String(reservation.roomId).replace(/^rm_/, '') : '');
+                const rtName = reservation.roomTypeName || 'Room';
+                const rpCode = reservation.ratePlanCode || '';
+                return (
+                  <div className="flex items-center flex-wrap gap-1.5 small-title-2 text-gray-700 font-medium">
+                    <span>{rtName}</span>
+                    <span
+                      style={{
+                        backgroundColor: '#f1f5f9',
+                        color: '#334155',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '999px',
+                        padding: '1px 8px',
+                        fontSize: '0.74rem',
+                        fontWeight: 600,
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {rmNum ? `Rm ${rmNum}` : 'Unassigned'}
+                    </span>
+                    {rpCode && (
+                      <span className="text-gray-500 font-medium">· {rpCode}</span>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+            <div className="flex items-center justify-end gap-3 shrink-0 pt-0.5">
+              <div className="flex items-center gap-1 cursor-pointer" data-state="closed" title={`${adultsCount} Adult(s)`}>
+                <User size={16} className="text-gray-600 shrink-0" />
+                <span className="small-title-2 text-gray-500 font-medium">{adultsCount}</span>
               </div>
-              <div className="w-[30%] flex items-center justify-end gap-3">
-                <div className="flex items-center gap-1 cursor-pointer" data-state="closed" title={`${adultsCount} Adult(s)`}>
-                  <User size={16} className="text-gray-600 shrink-0" />
-                  <span className="small-title-2 text-gray-500 font-medium">{adultsCount}</span>
-                </div>
-                <div className="flex items-center gap-1 cursor-pointer" data-state="closed" title={`${childrenCount} Child(ren)`}>
-                  <Baby size={15} className="text-gray-600 shrink-0" />
-                  <span className="small-title-2 text-gray-500 font-medium">{childrenCount}</span>
-                </div>
+              <div className="flex items-center gap-1 cursor-pointer" data-state="closed" title={`${childrenCount} Child(ren)`}>
+                <Baby size={15} className="text-gray-600 shrink-0" />
+                <span className="small-title-2 text-gray-500 font-medium">{childrenCount}</span>
               </div>
             </div>
           </div>
 
-          <div className="w-full flex justify-between">
-            <div className="w-[40%] flex flex-col">
-              <span className="small-title-2 text-black font-semibold">Source</span>
-              <span className="small-title-2 text-gray-700 font-medium truncate" title={sourceText}>
-                {sourceText}
-              </span>
-            </div>
+          <div className="w-full flex items-center gap-1.5">
+            <span className="small-title-2 text-black font-semibold">Source:</span>
+            <span className="small-title-2 text-gray-700 font-medium truncate" title={sourceText}>
+              {sourceText}
+            </span>
           </div>
         </div>
 

@@ -4202,6 +4202,9 @@ export default function EditReservationView({
           }}
           onConfirmCheckOut={(resId, checkOutOptions) => {
             pmsStore.checkOutReservation(resId, checkOutOptions);
+            if (checkOutOptions?.updateCheckOutTime && checkOutOptions?.actualCheckOutTime) {
+              setCheckOutTime(checkOutOptions.actualCheckOutTime);
+            }
             setShowCheckOutModal(false);
             setFolioVersion(v => v + 1);
             if (onCheckOut) onCheckOut(resId, checkOutOptions);

@@ -317,7 +317,8 @@ export default function App() {
     }
     showToast(`👋 Guest ${res ? (res.primaryGuest?.name || res.guestName) : ''} checked out. Room ${res ? res.roomNumber : ''} auto-flagged DIRTY.`);
     if (selectedReservation && (selectedReservation.id === cleanId || selectedReservation.bookingReference === cleanId)) {
-      setSelectedReservation({ ...selectedReservation, status: 'checked_out' });
+      const updatedRes = pmsStore.getReservation(cleanId);
+      setSelectedReservation(updatedRes ? { ...updatedRes } : { ...selectedReservation, status: 'checked_out' });
     }
   };
 
