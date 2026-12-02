@@ -3625,10 +3625,7 @@ class PMSStore {
 
     const updatedRes = this.getReservation(targetId) || this.getReservation(targetRef);
     if (updatedRes) {
-      this.syncDocToFirestore('reservations', targetId, updatedRes);
-      if (targetRef && targetRef.replace('#', '') !== targetId) {
-        this.syncDocToFirestore('reservations', targetRef.replace('#', ''), updatedRes);
-      }
+      this.syncDocToFirestore('reservations', updatedRes.id || targetId, updatedRes);
     }
 
     this.notify();
@@ -3737,10 +3734,7 @@ class PMSStore {
 
     const updatedRes = this.getReservation(targetId) || this.getReservation(targetRef);
     if (updatedRes) {
-      this.syncDocToFirestore('reservations', targetId, updatedRes);
-      if (targetRef && targetRef.replace('#', '') !== targetId) {
-        this.syncDocToFirestore('reservations', targetRef.replace('#', ''), updatedRes);
-      }
+      this.syncDocToFirestore('reservations', updatedRes.id || targetId, updatedRes);
     }
 
     this.notify();
@@ -6407,7 +6401,8 @@ class PMSStore {
 
     const targetResId = res.id;
     const targetFolioId = res.folioId;
-    const deleteIds = [targetResId, res.bookingReference, res._firestoreDocId].filter(Boolean);
+    const refNoHash = res.bookingReference ? String(res.bookingReference).replace('#', '').trim() : '';
+    const deleteIds = [targetResId, res.bookingReference, refNoHash, res._firestoreDocId].filter(Boolean);
 
     if (!this.deletedReservationIds) this.deletedReservationIds = new Set();
     deleteIds.forEach((id) => {
@@ -6454,6 +6449,9 @@ class PMSStore {
     }
     if (res.bookingReference && res.bookingReference !== targetResId) {
       this.deleteDocFromFirestore('reservations', res.bookingReference);
+    }
+    if (refNoHash && refNoHash !== targetResId && refNoHash !== res._firestoreDocId && refNoHash !== res.bookingReference) {
+      this.deleteDocFromFirestore('reservations', refNoHash);
     }
     this.recordCloudDeletion('reservations', deleteIds);
     this.notify();
