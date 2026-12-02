@@ -1757,15 +1757,30 @@ export default function EditReservationView({
             </div>
 
             <div className="edit-res-meta-subline">
-              <span className="edit-res-pax-item">
-                <span className="material-symbols-outlined" style={{ fontSize: '15px' }}>man</span>
-                <span>{reservation.adults || 1}</span>
-              </span>
-              <span className="edit-res-pax-item">
-                <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>child_care</span>
-                <span>{reservation.children || 2}</span>
-              </span>
-              <span>Res. No. {reservation.bookingReference ? reservation.bookingReference.replace('#', '') : 'RES_1'}</span>
+              {(() => {
+                const roomsCfg = Array.isArray(currentRes?.configuredRooms) && currentRes.configuredRooms.length > 0
+                  ? currentRes.configuredRooms
+                  : null;
+                const totalAdults = roomsCfg
+                  ? roomsCfg.reduce((sum, cr) => sum + (Number(cr?.adults) || 0), 0) || (Number(currentRes?.adults ?? reservation?.adults) || 1)
+                  : (Number(currentRes?.adults ?? reservation?.adults) || 1);
+                const totalChildren = roomsCfg
+                  ? roomsCfg.reduce((sum, cr) => sum + (Number(cr?.children) || 0), 0)
+                  : (Number(currentRes?.children ?? reservation?.children) || 0);
+                return (
+                  <>
+                    <span className="edit-res-pax-item" title="Adults">
+                      <span className="material-symbols-outlined" style={{ fontSize: '15px' }}>man</span>
+                      <span>{totalAdults}</span>
+                    </span>
+                    <span className="edit-res-pax-item" title="Children">
+                      <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>child_care</span>
+                      <span>{totalChildren}</span>
+                    </span>
+                  </>
+                );
+              })()}
+              <span>Res. No. {(currentRes?.bookingReference || reservation?.bookingReference) ? String(currentRes?.bookingReference || reservation?.bookingReference).replace('#', '') : 'RES_1'}</span>
             </div>
           </div>
         </div>
