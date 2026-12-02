@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Home, Search, ArrowLeft, Archive, Star, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Home, Search, ArrowLeft, Star, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { initialGuests } from '../../data/initialPmsData.js';
 import './guests.css';
 
@@ -88,13 +88,15 @@ export default function GuestCrmView({
       const nightsDisplay = `${nightsCount} ${nightsCount === 1 ? 'Night' : 'Nights'}`;
 
       const { label: statusLabel, className: statusClass } = getStatusDisplay(r.status);
-      const roomNum = r.roomNumber || (r.roomId ? String(r.roomId).replace(/^rm_/, '') : '');
+      const roomNum = r.roomNumber || (r.roomId && r.roomId !== 'unassigned' ? String(r.roomId).replace(/^rm_/, '') : '');
+      const roomTypeName = r.roomTypeName || r.roomType || '';
 
       return {
         id: r.id,
         bookingId: bookingIdFormatted,
         bookingIdClean,
         roomNumber: roomNum,
+        roomTypeName,
         checkInDate: r.checkInDate,
         checkOutDate: r.checkOutDate,
         stayDatesDisplay,
@@ -108,15 +110,19 @@ export default function GuestCrmView({
     };
 
     const sortStays = (staysList) => {
+      const getWeight = (status) => {
+        const s = String(status || '').toLowerCase().replace(/[\s-]/g, '_');
+        if (s === 'in_house' || s === 'checked_in') return 1;
+        if (s === 'confirmed' || s === 'expected' || s === 'arriving') return 2;
+        if (s === 'checked_out') return 3;
+        return 4;
+      };
       return [...staysList].sort((a, b) => {
-        const getWeight = (status) => {
-          const s = String(status || '').toLowerCase().replace(/[\s-]/g, '_');
-          if (s === 'in_house' || s === 'checked_in') return 1;
-          if (s === 'confirmed' || s === 'expected' || s === 'arriving') return 2;
-          if (s === 'checked_out') return 3;
-          return 4;
-        };
-        return getWeight(a.status) - getWeight(b.status);
+        const wDiff = getWeight(a.status) - getWeight(b.status);
+        if (wDiff !== 0) return wDiff;
+        const dateA = String(a.checkInDate || '');
+        const dateB = String(b.checkInDate || '');
+        return dateB.localeCompare(dateA);
       });
     };
 
@@ -187,41 +193,76 @@ export default function GuestCrmView({
     );
 
     const otherReservations = reservations.filter((r) => !handledResIds.has(r.id));
-    const dynamicMap = {};
+    const dynamicList = [];
 
     otherReservations.forEach((r) => {
-      const g = r.primaryGuest;
-      if (!g || !g.name) return;
-      const key = (g.email || g.phone || g.name).toLowerCase().trim();
-      if (!dynamicMap[key]) {
-        dynamicMap[key] = {
+      const g = r.primaryGuest || {};
+      const gName = (g.name || `${g.title || ''} ${g.firstName || ''} ${g.lastName || ''}`.trim() || r.guestName || '').trim();
+      if (!gName) return;
+
+      const gEmail = (g.email || r.guestEmail || '').toLowerCase().trim();
+      const gPhoneDigits = (g.phone || g.mobile || r.guestPhone || '').replace(/\D/g, '');
+      const gPhoneTail = gPhoneDigits.length >= 10 ? gPhoneDigits.slice(-10) : gPhoneDigits;
+      const gNameNorm = gName.toLowerCase();
+
+      let existing = dynamicList.find((item) => {
+        if (gEmail && item._email && item._email === gEmail) return true;
+        if (gPhoneTail && item._phoneTail && item._phoneTail === gPhoneTail) return true;
+        if (!gEmail && !gPhoneTail && item._nameNorm === gNameNorm) return true;
+        return false;
+      });
+
+      if (!existing) {
+        const addedRaw = r.bookingDate || r.createdAt || r.checkInDate || '';
+        existing = {
           id: `gst_dyn_${r.id}`,
-          name: g.name,
-          email: g.email || '—',
-          phone: g.phone || '—',
-          gender: g.gender || 'Adult',
+          _email: gEmail,
+          _phoneTail: gPhoneTail,
+          _nameNorm: gNameNorm,
+          name: gName,
+          email: (g.email || r.guestEmail || '').trim() || '—',
+          phone: (g.phone || g.mobile || r.guestPhone || '').trim() || '—',
+          gender: g.gender || '—',
           guestType: g.guestType || 'Adult',
           nationality: g.nationality || g.country || 'India',
           birthDate: g.birthDate || null,
           birthDateDisplay: formatStayDate(g.birthDate),
-          addedOn: r.createdAt || '2026-10-26',
-          addedOnDisplay: formatStayDate(r.createdAt || '2026-10-26'),
+          addedOn: addedRaw,
+          addedOnDisplay: formatStayDate(addedRaw),
           isVIP: Boolean(r.isVIP || g.isVIP),
           stays: []
         };
+        dynamicList.push(existing);
+      } else {
+        if (existing.email === '—' && (g.email || r.guestEmail)) existing.email = (g.email || r.guestEmail).trim();
+        if (existing.phone === '—' && (g.phone || g.mobile || r.guestPhone)) existing.phone = (g.phone || g.mobile || r.guestPhone).trim();
+        if (r.isVIP || g.isVIP) existing.isVIP = true;
       }
-      dynamicMap[key].stays.push(mapReservationToStay(r));
+
+      existing.stays.push(mapReservationToStay(r));
     });
 
     const activeGuests = registered.filter((g) => g.stays.length > 0);
 
-    Object.values(dynamicMap).forEach((dyn) => {
+    dynamicList.forEach((dyn) => {
       dyn.stays = sortStays(dyn.stays);
       dyn.activeStay = dyn.stays.length > 0 ? dyn.stays[0] : null;
       activeGuests.push(dyn);
     });
 
-    return activeGuests;
+    const statusRank = (s) => {
+      const n = String(s || '').toLowerCase().replace(/[\s-]/g, '_');
+      if (n === 'in_house' || n === 'checked_in') return 1;
+      if (n === 'confirmed') return 2;
+      if (n === 'checked_out') return 3;
+      return 4;
+    };
+
+    return activeGuests.sort((a, b) => {
+      const rDiff = statusRank(a.activeStay?.status) - statusRank(b.activeStay?.status);
+      if (rDiff !== 0) return rDiff;
+      return String(b.activeStay?.checkInDate || '').localeCompare(String(a.activeStay?.checkInDate || ''));
+    });
   }, [reservations]);
 
   // Counts by Status
@@ -247,7 +288,7 @@ export default function GuestCrmView({
 
       if (hasInHouse) inHouse++;
       if (hasCheckedOut) checkedOut++;
-      if (hasConfirmed && !hasInHouse) confirmed++;
+      if (hasConfirmed) confirmed++;
       if (g.isVIP) vip++;
     });
 
@@ -291,18 +332,29 @@ export default function GuestCrmView({
           (g.name && g.name.toLowerCase().includes(q)) ||
           (g.email && g.email.toLowerCase().includes(q)) ||
           (g.phone && g.phone.toLowerCase().includes(q)) ||
-          (g.activeStay?.bookingId && g.activeStay.bookingId.toLowerCase().includes(q)) ||
-          (g.activeStay?.roomNumber && g.activeStay.roomNumber.toLowerCase().includes(q))
+          g.stays?.some(
+            (s) =>
+              (s.bookingId && s.bookingId.toLowerCase().includes(q)) ||
+              (s.roomNumber && s.roomNumber.toLowerCase().includes(q)) ||
+              (s.roomTypeName && s.roomTypeName.toLowerCase().includes(q))
+          )
       );
     }
 
     return list;
   }, [allGuests, statusFilter, searchQuery]);
 
+  // Keep selected guest synced with live reservations
+  const liveSelectedGuest = useMemo(() => {
+    if (!selectedGuest) return null;
+    return allGuests.find((g) => g.id === selectedGuest.id) || selectedGuest;
+  }, [selectedGuest, allGuests]);
+
   // Pagination calculation
   const totalResults = filteredGuests.length;
   const totalPages = Math.max(1, Math.ceil(totalResults / pageSize));
-  const startIndex = (currentPage - 1) * pageSize;
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = (safePage - 1) * pageSize;
   const endIndex = Math.min(startIndex + pageSize, totalResults);
   const currentGuests = filteredGuests.slice(startIndex, endIndex);
 
@@ -407,13 +459,38 @@ export default function GuestCrmView({
               <input
                 type="text"
                 className="guests-search-input"
-                placeholder="Search name, phone, room..."
+                placeholder="Search name, phone, booking, room..."
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCurrentPage(1);
+                  }}
+                  title="Clear search"
+                  style={{
+                    position: 'absolute',
+                    right: '10px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#94a3b8',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    padding: '2px'
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              )}
             </div>
           </div>
 
@@ -423,11 +500,11 @@ export default function GuestCrmView({
               <thead>
                 <tr>
                   <th style={{ width: '22%' }}>Guest Name</th>
-                  <th style={{ width: '24%' }}>Email / Phone</th>
-                  <th style={{ width: '13%' }}>Booking ID</th>
-                  <th style={{ width: '25%' }}>Check-in &mdash; Check-out</th>
-                  <th style={{ width: '8%' }}>Nights</th>
-                  <th style={{ width: '12%' }}>Status</th>
+                  <th style={{ width: '22%' }}>Email / Phone</th>
+                  <th style={{ width: '14%' }}>Booking ID</th>
+                  <th style={{ width: '24%' }}>Check-in &mdash; Check-out</th>
+                  <th style={{ width: '7%' }}>Nights</th>
+                  <th style={{ width: '11%' }}>Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -466,7 +543,7 @@ export default function GuestCrmView({
                             <span className="guest-booking-id">{stay.bookingId}</span>
                             {stay.roomNumber && (
                               <span style={{ display: 'block', fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
-                                Room {stay.roomNumber}
+                                {stay.roomTypeName ? `${stay.roomTypeName} · ` : ''}Rm {stay.roomNumber}
                               </span>
                             )}
                           </div>
@@ -510,7 +587,9 @@ export default function GuestCrmView({
                 {currentGuests.length === 0 && (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', padding: '36px 20px', color: '#94a3b8' }}>
-                      No guests found matching &quot;{searchQuery}&quot;
+                      {searchQuery.trim()
+                        ? `No guests found matching "${searchQuery}"`
+                        : 'No guests found for this filter.'}
                     </td>
                   </tr>
                 )}
@@ -529,21 +608,21 @@ export default function GuestCrmView({
                 type="button"
                 className="pagination-arrow-btn"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
+                disabled={safePage === 1}
                 aria-label="Previous Page"
               >
                 <ChevronLeft size={14} />
               </button>
 
               <button type="button" className="pagination-page-btn">
-                {currentPage}
+                {safePage} / {totalPages}
               </button>
 
               <button
                 type="button"
                 className="pagination-arrow-btn"
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage >= totalPages}
+                disabled={safePage >= totalPages}
                 aria-label="Next Page"
               >
                 <ChevronRight size={14} />
@@ -576,9 +655,9 @@ export default function GuestCrmView({
 
             <div className="guest-name-cell" style={{ margin: '20px 0 16px 0' }}>
               <span className="guest-primary-name" style={{ margin: 0 }}>
-                {selectedGuest.name}
+                {liveSelectedGuest.name}
               </span>
-              {selectedGuest.isVIP && (
+              {liveSelectedGuest.isVIP && (
                 <span className="guest-vip-pill">
                   <Star size={11} color="#d97706" strokeWidth={1.8} />
                   <span>VIP</span>
@@ -589,37 +668,37 @@ export default function GuestCrmView({
             <div className="guest-details-list">
               <div className="guest-detail-row">
                 <span className="guest-detail-label">Email Address</span>
-                <span className="guest-detail-value">{selectedGuest.email || '—'}</span>
+                <span className="guest-detail-value">{liveSelectedGuest.email || '—'}</span>
               </div>
 
               <div className="guest-detail-row">
                 <span className="guest-detail-label">Phone Number</span>
-                <span className="guest-detail-value">{selectedGuest.phone || '—'}</span>
+                <span className="guest-detail-value">{liveSelectedGuest.phone || '—'}</span>
               </div>
 
               <div className="guest-detail-row">
                 <span className="guest-detail-label">Gender</span>
-                <span className="guest-detail-value">{selectedGuest.gender || 'Male'}</span>
+                <span className="guest-detail-value">{liveSelectedGuest.gender || '—'}</span>
               </div>
 
               <div className="guest-detail-row">
                 <span className="guest-detail-label">Guest Type</span>
-                <span className="guest-detail-value">{selectedGuest.guestType || 'Adult'}</span>
+                <span className="guest-detail-value">{liveSelectedGuest.guestType || 'Adult'}</span>
               </div>
 
               <div className="guest-detail-row">
                 <span className="guest-detail-label">Nationality</span>
-                <span className="guest-detail-value">{selectedGuest.nationality || '—'}</span>
+                <span className="guest-detail-value">{liveSelectedGuest.nationality || '—'}</span>
               </div>
 
               <div className="guest-detail-row">
                 <span className="guest-detail-label">Date of Birth</span>
-                <span className="guest-detail-value">{selectedGuest.birthDateDisplay || '—'}</span>
+                <span className="guest-detail-value">{liveSelectedGuest.birthDateDisplay || '—'}</span>
               </div>
 
               <div className="guest-detail-row">
                 <span className="guest-detail-label">Added on</span>
-                <span className="guest-detail-value">{selectedGuest.addedOnDisplay || '—'}</span>
+                <span className="guest-detail-value">{liveSelectedGuest.addedOnDisplay || '—'}</span>
               </div>
             </div>
           </div>
@@ -631,22 +710,35 @@ export default function GuestCrmView({
               <p className="guest-card-subtitle">All past and current reservation stays.</p>
             </div>
 
-            {selectedGuest.stays && selectedGuest.stays.length > 0 ? (
+            {liveSelectedGuest.stays && liveSelectedGuest.stays.length > 0 ? (
               <table className="stay-history-table">
                 <thead>
                   <tr>
-                    <th style={{ width: '60%' }}>Stay Dates &amp; Duration</th>
-                    <th style={{ width: '22%' }}>Booking ID</th>
+                    <th style={{ width: '48%' }}>Stay Dates &amp; Duration</th>
+                    <th style={{ width: '18%' }}>Room</th>
+                    <th style={{ width: '16%' }}>Booking ID</th>
                     <th style={{ width: '18%' }}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedGuest.stays.map((stay) => (
+                  {liveSelectedGuest.stays.map((stay) => (
                     <tr key={stay.id}>
                       {/* Stay Dates & Duration */}
                       <td>
                         <div className="stay-dates-text">{stay.stayDatesDisplay}</div>
                         <div className="stay-duration-text">{stay.nightsDisplay}</div>
+                      </td>
+
+                      {/* Room */}
+                      <td>
+                        <div style={{ fontSize: '12.5px', fontWeight: 600, color: '#0f172a' }}>
+                          {stay.roomNumber ? `Rm ${stay.roomNumber}` : 'Unassigned'}
+                        </div>
+                        {stay.roomTypeName && (
+                          <div style={{ fontSize: '11px', color: '#64748b' }}>
+                            {stay.roomTypeName}
+                          </div>
+                        )}
                       </td>
 
                       {/* Booking ID */}

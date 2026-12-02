@@ -223,23 +223,25 @@
 /* 3. Table Styling */
 .guests-table-wrapper {
   width: 100%;
-  overflow-x: auto;
-  border-radius: 0;
+  overflow-x: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
 }
 
 .guests-table {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
+  table-layout: fixed;
 }
 
 .guests-table thead tr {
-  background-color: #f1f5f9;
+  background-color: #f8fafc;
   border-bottom: 1px solid #e2e8f0;
 }
 
 .guests-table th {
-  padding: 13px 20px;
+  padding: 12px 14px;
   font-size: 12.5px;
   font-weight: 600;
   color: #475569;
