@@ -1047,7 +1047,11 @@ export default function App() {
       <BookingVoucherModal
         isOpen={isVoucherOpen}
         onClose={() => setIsVoucherOpen(false)}
-        reservation={selectedResForVoucher}
+        reservation={
+          selectedResForVoucher
+            ? (state.reservations.find((r) => r.id === selectedResForVoucher.id) || selectedResForVoucher)
+            : null
+        }
         property={state.property}
       />
 

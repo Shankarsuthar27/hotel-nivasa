@@ -88,6 +88,7 @@ export default function ReservationCard({
 
   const guest = reservation.primaryGuest || {};
   const guestName = guest.name || `${guest.title || ''} ${guest.firstName || ''} ${guest.lastName || ''}`.trim() || reservation.guestName || 'Mr Krishna Kumar';
+  const guestPhone = String(guest.phone || guest.mobile || reservation.guestPhone || reservation.phone || '').trim();
   const bookingRef = reservation.bookingReference || (reservation.id ? `#${reservation.id.toUpperCase()}` : '#RES_5');
 
   const checkInDateText = reservation.checkInDate ? formatCardDate(reservation.checkInDate) : 'Mon 26, Oct 2026';
@@ -149,8 +150,8 @@ export default function ReservationCard({
                   {guestName}
                 </p>
               </div>
-              <p className="small-title-2 text-gray-500 font-medium">
-                {bookingRef}
+              <p className="small-title-2 text-gray-500 font-medium text-ellipsis overflow-hidden whitespace-nowrap" title={guestPhone ? `${bookingRef} · ${guestPhone}` : bookingRef}>
+                {bookingRef}{guestPhone && guestPhone !== 'N/A' ? ` · ${guestPhone}` : ''}
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0 self-start mt-0.5">

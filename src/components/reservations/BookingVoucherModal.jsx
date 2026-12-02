@@ -1,6 +1,29 @@
 import React from 'react';
 import { X, Printer, Send, Building } from 'lucide-react';
-import { getAccurateArrivalTime } from '../../services/dateUtils';
+import { getAccurateArrivalTime, normalizeDateStr, formatTimeToHhMm } from '../../services/dateUtils';
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatVoucherDate(dateVal) {
+  const iso = normalizeDateStr(dateVal);
+  if (!iso) return 'N/A';
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return iso;
+  const [, y, m, d] = match;
+  const monthIdx = parseInt(m, 10) - 1;
+  return `${d} ${MONTH_NAMES[monthIdx] || m} ${y}`;
+}
+
+function formatVoucherTime(timeVal) {
+  const hhmm = formatTimeToHhMm(timeVal);
+  if (!hhmm) return '';
+  const [hStr, mStr] = hhmm.split(':');
+  const h = parseInt(hStr, 10);
+  if (Number.isNaN(h)) return hhmm;
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 || 12;
+  return `${h12}:${mStr} ${period}`;
+}
 
 function formatInr(amount) {
   return (Number(amount) || 0).toLocaleString('en-IN', {
@@ -176,12 +199,45 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
                 Occupancy: {adults} {adults === 1 ? 'Adult' : 'Adults'}
                 {children > 0 ? `, ${children} ${children === 1 ? 'Child' : 'Children'}` : ''}
               </div>
-              <div style={{ fontSize: '0.82rem', color: '#475569' }}>
-                Dates: <strong>{reservation.checkInDate}</strong> to <strong>{reservation.checkOutDate}</strong> ({nights} {nights === 1 ? 'Night' : 'Nights'})
-              </div>
-              <div style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                Check-in: {getAccurateArrivalTime(reservation)} • Check-out: {reservation.checkOutTime || '11:00'}
-              </div>
+              {(() => {
+                const isCheckedOut = String(reservation.status || '').toLowerCase() === 'checked_out';
+                const checkInTimeFmt = formatVoucherTime(getAccurateArrivalTime(reservation));
+                const scheduledOutDate = normalizeDateStr(reservation.checkOutDate);
+                const scheduledOutTime = formatTimeToHhMm(reservation.checkOutTime || '11:00') || '11:00';
+                const actualOutDate = normalizeDateStr(reservation.actualCheckOutDate || reservation.checkOutDate);
+                const actualOutTime = formatTimeToHhMm(reservation.actualCheckOutTime || scheduledOutTime) || scheduledOutTime;
+                const hasActualDiff = isCheckedOut && (
+                  (reservation.actualCheckOutDate && actualOutDate !== scheduledOutDate) ||
+                  (reservation.actualCheckOutTime && actualOutTime !== scheduledOutTime)
+                );
+
+                return (
+                  <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.25rem', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                    <div>
+                      Stay: <strong>{formatVoucherDate(reservation.checkInDate)}</strong> – <strong>{formatVoucherDate(reservation.checkOutDate)}</strong> ({nights} {nights === 1 ? 'Night' : 'Nights'})
+                    </div>
+                    <div>
+                      Check-in: <strong>{formatVoucherDate(reservation.checkInDate)}</strong>{checkInTimeFmt ? `, ${checkInTimeFmt}` : ''}
+                    </div>
+                    {isCheckedOut ? (
+                      <>
+                        <div style={{ color: '#0f766e', fontWeight: 600 }}>
+                          Checked Out: {formatVoucherDate(actualOutDate)}, {formatVoucherTime(actualOutTime)}
+                        </div>
+                        {hasActualDiff && (
+                          <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                            Scheduled Check-out: {formatVoucherDate(scheduledOutDate)}, {formatVoucherTime(scheduledOutTime)}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div>
+                        Check-out: <strong>{formatVoucherDate(scheduledOutDate)}</strong>, {formatVoucherTime(scheduledOutTime)}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
