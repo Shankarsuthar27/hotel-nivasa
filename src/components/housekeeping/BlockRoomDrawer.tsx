@@ -389,10 +389,13 @@ export const BlockRoomDrawer: React.FC<BlockRoomDrawerProps> = ({
         <div className="block-room-body" ref={bodyRef}>
           {/* Row 1: Check-in / Out & Nights Row */}
           <div className="block-room-dates-row">
-            <MiniDatePicker
+            <CustomDatePicker
               label="Check-in"
+              required
               value={checkIn}
-              onChange={(val) => {
+              outputFormat="iso"
+              displayFormat="dmy"
+              onChange={(val: string) => {
                 setCheckIn(val);
                 if (val > checkOut) {
                   setCheckOut(val);
@@ -407,10 +410,14 @@ export const BlockRoomDrawer: React.FC<BlockRoomDrawerProps> = ({
               </span>
             </div>
 
-            <MiniDatePicker
+            <CustomDatePicker
               label="Check-out"
+              required
               value={checkOut}
-              onChange={(val) => {
+              minDate={checkIn}
+              outputFormat="iso"
+              displayFormat="dmy"
+              onChange={(val: string) => {
                 setCheckOut(val);
               }}
             />

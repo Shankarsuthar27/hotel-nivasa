@@ -13,6 +13,7 @@ import {
   X
 } from 'lucide-react';
 import SweepingBroomIcon from './SweepingBroomIcon';
+import CustomDatePicker from '../common/CustomDatePicker';
 import { getTodayIsoDate, formatDisplayDate } from '../../services/dateUtils';
 
 export default function CleaningHistoryView({
@@ -323,31 +324,14 @@ export default function CleaningHistoryView({
           </div>
 
           {/* Date Filter */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              height: '38px',
-              padding: '0 12px',
-              borderRadius: '8px',
-              border: '1px solid #e2e8f0',
-              backgroundColor: '#ffffff'
-            }}
-          >
-            <Calendar size={14} color="#64748b" />
-            <input
-              type="date"
+          <div style={{ width: '165px' }}>
+            <CustomDatePicker
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-              style={{
-                border: 'none',
-                outline: 'none',
-                background: 'transparent',
-                fontSize: '13.5px',
-                color: '#0f172a',
-                cursor: 'pointer'
-              }}
+              onChange={(val) => setDateFilter(val)}
+              placeholder="Select date"
+              outputFormat="iso"
+              displayFormat="dmy"
+              style={{ marginBottom: 0 }}
             />
           </div>
 
