@@ -441,7 +441,7 @@ export default function ReservationsToolbar({
             rangeTo={toDate}
             outputFormat="iso"
             closeOnSelect={false}
-            ignoreRef={dateRef}
+            ignoreRef={calendarRef}
             placement="bottom-left"
             onChange={(isoStr) => handleDayClick(isoStr)}
             onClose={() => setActiveCalendarField(null)}
