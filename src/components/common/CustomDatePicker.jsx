@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import ReactDOM from 'react-dom';
-import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, Calendar, Check } from 'lucide-react';
 import './custom-picker.css';
 
 export const MONTH_NAMES = [
@@ -98,6 +98,12 @@ export function CustomCalendar({
   minDate,
   maxDate,
   highlightDate,
+  rangeFrom,
+  rangeTo,
+  minYear = 1940,
+  maxYear = 2035,
+  closeOnSelect = true,
+  footer = null,
   outputFormat = 'iso', // 'iso' ('YYYY-MM-DD') or 'dmy' ('DD/MM/YYYY')
   onClose,
   ignoreRef = null,
@@ -106,12 +112,16 @@ export function CustomCalendar({
   placement = 'bottom'
 }) {
   const popoverRef = useRef(null);
+  const monthMenuRef = useRef(null);
+  const yearMenuRef = useRef(null);
 
   // Parse current values
   const parsedValue = useMemo(() => parseDateValue(value), [value]);
   const parsedMin = useMemo(() => parseDateValue(minDate), [minDate]);
   const parsedMax = useMemo(() => parseDateValue(maxDate), [maxDate]);
   const parsedHighlight = useMemo(() => parseDateValue(highlightDate), [highlightDate]);
+  const parsedFrom = useMemo(() => parseDateValue(rangeFrom), [rangeFrom]);
+  const parsedTo = useMemo(() => parseDateValue(rangeTo), [rangeTo]);
 
   // Today
   const today = useMemo(() => {
@@ -122,19 +132,44 @@ export function CustomCalendar({
   // Calendar View month & year
   const [viewYear, setViewYear] = useState(() => {
     if (parsedValue) return parsedValue.year;
+    if (parsedFrom) return parsedFrom.year;
     if (parsedMin) return parsedMin.year;
     return today.year;
   });
 
   const [viewMonth, setViewMonth] = useState(() => {
     if (parsedValue) return parsedValue.month;
+    if (parsedFrom) return parsedFrom.month;
     if (parsedMin) return parsedMin.month;
     return today.month;
   });
 
-  // Quick picker view for fast Month / Year jumps
-  const [quickViewMode, setQuickViewMode] = useState('days'); // 'days' | 'months' | 'years'
+  // Floating Month / Year dropdown menus (matching reference screenshots)
+  const [showMonthMenu, setShowMonthMenu] = useState(false);
+  const [showYearMenu, setShowYearMenu] = useState(false);
   const [autoPlacement, setAutoPlacement] = useState(placement);
+
+  // Scroll active month/year into view when dropdown opens
+  useEffect(() => {
+    if (showMonthMenu && monthMenuRef.current) {
+      const activeEl = monthMenuRef.current.querySelector('.custom-cal-dropdown-item.active');
+      if (activeEl) {
+        activeEl.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }, [showMonthMenu]);
+
+  useEffect(() => {
+    if (showYearMenu && yearMenuRef.current) {
+      const activeEl = yearMenuRef.current.querySelector('.custom-cal-dropdown-item.active');
+      if (activeEl) {
+        yearMenuRef.current.scrollTop = Math.max(
+          0,
+          activeEl.offsetTop - yearMenuRef.current.clientHeight + activeEl.offsetHeight + 8
+        );
+      }
+    }
+  }, [showYearMenu]);
 
   // Auto detect viewport boundary overflow to keep calendar fully on screen (for inline/non-portal popovers)
   useEffect(() => {
@@ -160,11 +195,12 @@ export function CustomCalendar({
 
   // Sync view when external value changes
   useEffect(() => {
-    if (parsedValue) {
-      setViewYear(parsedValue.year);
-      setViewMonth(parsedValue.month);
+    const src = parsedValue || parsedFrom;
+    if (src) {
+      setViewYear(src.year);
+      setViewMonth(src.month);
     }
-  }, [parsedValue?.year, parsedValue?.month]);
+  }, [parsedValue?.year, parsedValue?.month, parsedFrom?.year, parsedFrom?.month]);
 
   // Outside click listener
   useEffect(() => {
@@ -173,6 +209,8 @@ export function CustomCalendar({
         return;
       }
       if (popoverRef.current && !popoverRef.current.contains(e.target)) {
+        setShowMonthMenu(false);
+        setShowYearMenu(false);
         if (onClose) onClose();
       }
     }
@@ -183,6 +221,8 @@ export function CustomCalendar({
   // Navigation handlers
   const handlePrevMonth = (e) => {
     e.stopPropagation();
+    setShowMonthMenu(false);
+    setShowYearMenu(false);
     if (viewMonth === 0) {
       setViewMonth(11);
       setViewYear((y) => y - 1);
@@ -193,6 +233,8 @@ export function CustomCalendar({
 
   const handleNextMonth = (e) => {
     e.stopPropagation();
+    setShowMonthMenu(false);
+    setShowYearMenu(false);
     if (viewMonth === 11) {
       setViewMonth(0);
       setViewYear((y) => y + 1);
@@ -204,6 +246,8 @@ export function CustomCalendar({
   // Select day handler
   const handleDaySelect = (day, month = viewMonth, year = viewYear, e) => {
     if (e) e.stopPropagation();
+    setShowMonthMenu(false);
+    setShowYearMenu(false);
 
     // Check min/max disabled
     const targetDate = { year, month, day };
@@ -217,7 +261,7 @@ export function CustomCalendar({
     if (onChange) {
       onChange(result, { year, month, day, iso: isoStr, dmy: dmyStr });
     }
-    if (onClose) {
+    if (closeOnSelect && onClose) {
       onClose();
     }
   };
@@ -247,226 +291,269 @@ export function CustomCalendar({
     nextDays.push(i);
   }
 
-  // Year options for quick jump (around viewYear)
+  // Year options for floating dropdown
   const yearOptions = useMemo(() => {
+    const startY = Math.min(minYear, viewYear, parsedMin?.year || minYear);
+    const endY = Math.max(maxYear, viewYear, today.year + 5, parsedMax?.year || maxYear);
     const list = [];
-    const base = Math.floor(viewYear / 12) * 12;
-    for (let y = base - 2; y <= base + 15; y++) {
+    for (let y = startY; y <= endY; y++) {
       list.push(y);
     }
     return list;
-  }, [viewYear]);
+  }, [minYear, maxYear, viewYear, today.year, parsedMin?.year, parsedMax?.year]);
+
+  const checkDayFlags = (targetDate) => {
+    const iso = toIsoDate(targetDate.year, targetDate.month, targetDate.day);
+    const fromIso = parsedFrom ? toIsoDate(parsedFrom.year, parsedFrom.month, parsedFrom.day) : '';
+    const toIso = parsedTo ? toIsoDate(parsedTo.year, parsedTo.month, parsedTo.day) : '';
+
+    const isSingleSelected =
+      parsedValue &&
+      parsedValue.year === targetDate.year &&
+      parsedValue.month === targetDate.month &&
+      parsedValue.day === targetDate.day;
+
+    const isRangeEdge = (fromIso && iso === fromIso) || (toIso && iso === toIso);
+    const isInRange = Boolean(fromIso && toIso && iso > fromIso && iso < toIso);
+
+    const isToday =
+      today.year === targetDate.year &&
+      today.month === targetDate.month &&
+      today.day === targetDate.day;
+
+    const isHighlighted =
+      (parsedHighlight &&
+        parsedHighlight.year === targetDate.year &&
+        parsedHighlight.month === targetDate.month &&
+        parsedHighlight.day === targetDate.day) ||
+      isToday;
+
+    const isDisabled =
+      (parsedMin && compareDates(targetDate, parsedMin) < 0) ||
+      (parsedMax && compareDates(targetDate, parsedMax) > 0);
+
+    return {
+      isSelected: Boolean(isSingleSelected || isRangeEdge),
+      isInRange,
+      isHighlighted,
+      isDisabled
+    };
+  };
 
   return (
     <div
       ref={popoverRef}
       className={`custom-calendar-popover placement-${autoPlacement || placement} ${className}`}
       style={style}
-      onClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        setShowMonthMenu(false);
+        setShowYearMenu(false);
+      }}
     >
-      {/* Header Bar matching Reference Image */}
+      {/* Header Bar matching Reference Screenshots */}
       <div className="custom-cal-header">
-        {/* Previous Month Button (Boxed rounded button) */}
         <button
           type="button"
           className="custom-cal-nav-btn"
           onClick={handlePrevMonth}
           aria-label="Previous month"
         >
-          <ChevronLeft size={16} strokeWidth={2.4} />
+          <ChevronLeft size={15} strokeWidth={2.3} />
         </button>
 
-        {/* Center Title (Bold "Month Year", click to toggle quick jump) */}
-        <div
-          className="custom-cal-title"
-          onClick={() => {
-            setQuickViewMode((prev) => (prev === 'days' ? 'months' : 'days'));
-          }}
-          title="Click to jump month or year"
-        >
-          {MONTH_NAMES[viewMonth]} {viewYear}
+        <div className="custom-cal-selectors-wrap">
+          {/* Month Dropdown Pill */}
+          <div className="custom-cal-pill-anchor">
+            <button
+              type="button"
+              className={`custom-cal-pill-btn ${showMonthMenu ? 'open' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowMonthMenu((prev) => !prev);
+                setShowYearMenu(false);
+              }}
+            >
+              <span>{MONTH_NAMES[viewMonth]}</span>
+              <ChevronDown
+                size={14}
+                strokeWidth={2.2}
+                style={{
+                  transform: showMonthMenu ? 'rotate(180deg)' : 'none',
+                  transition: 'transform 0.15s ease'
+                }}
+              />
+            </button>
+
+            {showMonthMenu && (
+              <div
+                ref={monthMenuRef}
+                className="custom-cal-pill-menu month-menu"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {MONTH_NAMES.map((name, idx) => {
+                  const isCurrent = viewMonth === idx;
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      className={`custom-cal-dropdown-item ${isCurrent ? 'active' : ''}`}
+                      onClick={() => {
+                        setViewMonth(idx);
+                        setShowMonthMenu(false);
+                      }}
+                    >
+                      <span>{name}</span>
+                      {isCurrent && <Check size={14} strokeWidth={2.5} />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Year Dropdown Pill */}
+          <div className="custom-cal-pill-anchor">
+            <button
+              type="button"
+              className={`custom-cal-pill-btn ${showYearMenu ? 'open' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowYearMenu((prev) => !prev);
+                setShowMonthMenu(false);
+              }}
+            >
+              <span>{viewYear}</span>
+              <ChevronDown
+                size={14}
+                strokeWidth={2.2}
+                style={{
+                  transform: showYearMenu ? 'rotate(180deg)' : 'none',
+                  transition: 'transform 0.15s ease'
+                }}
+              />
+            </button>
+
+            {showYearMenu && (
+              <div
+                ref={yearMenuRef}
+                className="custom-cal-pill-menu year-menu"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {yearOptions.map((y) => {
+                  const isCurrent = viewYear === y;
+                  return (
+                    <button
+                      key={y}
+                      type="button"
+                      className={`custom-cal-dropdown-item ${isCurrent ? 'active' : ''}`}
+                      onClick={() => {
+                        setViewYear(y);
+                        setShowYearMenu(false);
+                      }}
+                    >
+                      <span>{y}</span>
+                      {isCurrent && <Check size={14} strokeWidth={2.5} />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Next Month Button (Boxed rounded button) */}
         <button
           type="button"
           className="custom-cal-nav-btn"
           onClick={handleNextMonth}
           aria-label="Next month"
         >
-          <ChevronRight size={16} strokeWidth={2.4} />
+          <ChevronRight size={15} strokeWidth={2.3} />
         </button>
       </div>
 
-      {/* Quick Month Selector View */}
-      {quickViewMode === 'months' && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748b' }}>Select Month</span>
-            <button
-              type="button"
-              className="custom-cal-switch-btn"
-              onClick={() => setQuickViewMode('years')}
-            >
-              {viewYear} ▾
-            </button>
-          </div>
-          <div className="custom-cal-quick-picker">
-            {MONTH_NAMES.map((name, idx) => {
-              const isCurrent = viewMonth === idx;
-              return (
-                <div
-                  key={name}
-                  className={`custom-cal-quick-item ${isCurrent ? 'active' : ''}`}
-                  onClick={() => {
-                    setViewMonth(idx);
-                    setQuickViewMode('days');
-                  }}
-                >
-                  {name.substring(0, 3)}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* Weekday Row (Su Mo Tu We Th Fr Sa) */}
+      <div className="custom-cal-weekdays">
+        {WEEKDAY_NAMES.map((w) => (
+          <span key={w} className="custom-cal-weekday">
+            {w}
+          </span>
+        ))}
+      </div>
 
-      {/* Quick Year Selector View */}
-      {quickViewMode === 'years' && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748b' }}>Select Year</span>
-            <button
-              type="button"
-              className="custom-cal-switch-btn"
-              onClick={() => setQuickViewMode('months')}
-            >
-              Back to Months
-            </button>
-          </div>
-          <div className="custom-cal-quick-picker">
-            {yearOptions.map((y) => {
-              const isCurrent = viewYear === y;
-              return (
-                <div
-                  key={y}
-                  className={`custom-cal-quick-item ${isCurrent ? 'active' : ''}`}
-                  onClick={() => {
-                    setViewYear(y);
-                    setQuickViewMode('months');
-                  }}
-                >
-                  {y}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* Days Grid */}
+      <div className="custom-cal-grid">
+        {/* Trailing Days of Previous Month */}
+        {prevDays.map((d) => {
+          const prevMonthIdx = viewMonth === 0 ? 11 : viewMonth - 1;
+          const prevYearVal = viewMonth === 0 ? viewYear - 1 : viewYear;
+          const targetDate = { year: prevYearVal, month: prevMonthIdx, day: d };
+          const flags = checkDayFlags(targetDate);
 
-      {/* Standard Days View */}
-      {quickViewMode === 'days' && (
-        <>
-          {/* Weekday Row (Su Mo Tu We Th Fr Sa) */}
-          <div className="custom-cal-weekdays">
-            {WEEKDAY_NAMES.map((w) => (
-              <span key={w} className="custom-cal-weekday">
-                {w}
-              </span>
-            ))}
-          </div>
+          return (
+            <div key={`prev-${d}`} className={`custom-cal-day-cell ${flags.isInRange ? 'in-range' : ''}`}>
+              <button
+                type="button"
+                className={`custom-cal-day-btn other-month ${flags.isSelected ? 'selected' : ''} ${
+                  flags.isDisabled ? 'disabled' : ''
+                }`}
+                onClick={(e) => handleDaySelect(d, prevMonthIdx, prevYearVal, e)}
+                disabled={flags.isDisabled}
+              >
+                {d}
+              </button>
+            </div>
+          );
+        })}
 
-          {/* Days Grid */}
-          <div className="custom-cal-grid">
-            {/* Trailing Days of Previous Month */}
-            {prevDays.map((d) => {
-              const prevMonthIdx = viewMonth === 0 ? 11 : viewMonth - 1;
-              const prevYearVal = viewMonth === 0 ? viewYear - 1 : viewYear;
-              const targetDate = { year: prevYearVal, month: prevMonthIdx, day: d };
-              const isDisabled =
-                (parsedMin && compareDates(targetDate, parsedMin) < 0) ||
-                (parsedMax && compareDates(targetDate, parsedMax) > 0);
+        {/* Current Month Days */}
+        {currentDays.map((d) => {
+          const targetDate = { year: viewYear, month: viewMonth, day: d };
+          const flags = checkDayFlags(targetDate);
 
-              return (
-                <div key={`prev-${d}`} className="custom-cal-day-cell">
-                  <button
-                    type="button"
-                    className={`custom-cal-day-btn other-month ${isDisabled ? 'disabled' : ''}`}
-                    onClick={(e) => handleDaySelect(d, prevMonthIdx, prevYearVal, e)}
-                    disabled={isDisabled}
-                  >
-                    {d}
-                  </button>
-                </div>
-              );
-            })}
+          return (
+            <div key={`curr-${d}`} className={`custom-cal-day-cell ${flags.isInRange ? 'in-range' : ''}`}>
+              <button
+                type="button"
+                className={`custom-cal-day-btn ${
+                  flags.isSelected ? 'selected' : ''
+                } ${flags.isHighlighted && !flags.isSelected ? 'highlighted' : ''} ${
+                  flags.isInRange && !flags.isSelected ? 'in-range-day' : ''
+                } ${flags.isDisabled ? 'disabled' : ''}`}
+                onClick={(e) => handleDaySelect(d, viewMonth, viewYear, e)}
+                disabled={flags.isDisabled}
+              >
+                {d}
+              </button>
+            </div>
+          );
+        })}
 
-            {/* Current Month Days */}
-            {currentDays.map((d) => {
-              const targetDate = { year: viewYear, month: viewMonth, day: d };
+        {/* Leading Days of Next Month */}
+        {nextDays.map((d) => {
+          const nextMonthIdx = viewMonth === 11 ? 0 : viewMonth + 1;
+          const nextYearVal = viewMonth === 11 ? viewYear + 1 : viewYear;
+          const targetDate = { year: nextYearVal, month: nextMonthIdx, day: d };
+          const flags = checkDayFlags(targetDate);
 
-              // Check if selected
-              const isSelected =
-                parsedValue &&
-                parsedValue.year === viewYear &&
-                parsedValue.month === viewMonth &&
-                parsedValue.day === d;
+          return (
+            <div key={`next-${d}`} className={`custom-cal-day-cell ${flags.isInRange ? 'in-range' : ''}`}>
+              <button
+                type="button"
+                className={`custom-cal-day-btn other-month ${flags.isSelected ? 'selected' : ''} ${
+                  flags.isDisabled ? 'disabled' : ''
+                }`}
+                onClick={(e) => handleDaySelect(d, nextMonthIdx, nextYearVal, e)}
+                disabled={flags.isDisabled}
+              >
+                {d}
+              </button>
+            </div>
+          );
+        })}
+      </div>
 
-              // Check if highlighted (e.g. 17 in screenshot or arrival / today)
-              const isHighlighted =
-                parsedHighlight &&
-                parsedHighlight.year === viewYear &&
-                parsedHighlight.month === viewMonth &&
-                parsedHighlight.day === d;
-
-              // Check disabled
-              const isDisabled =
-                (parsedMin && compareDates(targetDate, parsedMin) < 0) ||
-                (parsedMax && compareDates(targetDate, parsedMax) > 0);
-
-              return (
-                <div key={`curr-${d}`} className="custom-cal-day-cell">
-                  <button
-                    type="button"
-                    className={`custom-cal-day-btn ${
-                      isSelected ? 'selected' : ''
-                    } ${isHighlighted && !isSelected ? 'highlighted' : ''} ${
-                      isDisabled ? 'disabled' : ''
-                    }`}
-                    onClick={(e) => handleDaySelect(d, viewMonth, viewYear, e)}
-                    disabled={isDisabled}
-                  >
-                    {d}
-                  </button>
-                </div>
-              );
-            })}
-
-            {/* Leading Days of Next Month */}
-            {nextDays.map((d) => {
-              const nextMonthIdx = viewMonth === 11 ? 0 : viewMonth + 1;
-              const nextYearVal = viewMonth === 11 ? viewYear + 1 : viewYear;
-              const targetDate = { year: nextYearVal, month: nextMonthIdx, day: d };
-              const isDisabled =
-                (parsedMin && compareDates(targetDate, parsedMin) < 0) ||
-                (parsedMax && compareDates(targetDate, parsedMax) > 0);
-
-              return (
-                <div key={`next-${d}`} className="custom-cal-day-cell">
-                  <button
-                    type="button"
-                    className={`custom-cal-day-btn other-month ${isDisabled ? 'disabled' : ''}`}
-                    onClick={(e) => handleDaySelect(d, nextMonthIdx, nextYearVal, e)}
-                    disabled={isDisabled}
-                  >
-                    {d}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </>
-      )}
+      {footer}
     </div>
   );
 }

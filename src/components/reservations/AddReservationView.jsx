@@ -879,10 +879,6 @@ export default function AddReservationView({
       alert('Phone must be 10-15 digits');
       return;
     }
-    if (!email.trim()) {
-      alert('Please enter guest Email Address');
-      return;
-    }
 
     if (overrideStatus === 'in_house' && !isRoomAssignedAndAvailable) {
       alert('Please assign an available room in Room Configuration to check-in directly.');
@@ -1812,12 +1808,14 @@ export default function AddReservationView({
 
               <div className="add-res-field-group">
                 <label className="guest-field-label">
-                  Email Address <span className="guest-required">*</span>
+                  Email Address
                 </label>
                 <input
                   type="email"
+                  name="pms_add_guest_email_noautofill"
+                  autoComplete="new-password"
                   className="guest-input"
-                  placeholder="Enter email address"
+                  placeholder="Enter email address (optional)"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                 />

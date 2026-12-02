@@ -17,6 +17,7 @@ import {
   Check,
   X
 } from 'lucide-react';
+import { CustomCalendar } from '../common/CustomDatePicker';
 import './reservations-toolbar.css';
 
 /**
@@ -432,104 +433,54 @@ export default function ReservationsToolbar({
           )}
         </div>
 
-        {/* Custom Calendar Popup Modal matching Image 4 */}
+        {/* Unified Project Calendar Popup */}
         {isCalendarOpen && (
-          <div className="otal-calendar-popup">
-            {/* Calendar Header with Navigation */}
-            <div className="otal-calendar-header">
-              <button
-                type="button"
-                className="otal-cal-nav-btn"
-                onClick={handlePrevMonth}
-                title="Previous month"
-              >
-                <ChevronLeft size={16} />
-              </button>
-
-              <div className="otal-cal-title">
-                {monthNames[calendarViewDate.getMonth()]} {calendarViewDate.getFullYear()}
-              </div>
-
-              <button
-                type="button"
-                className="otal-cal-nav-btn"
-                onClick={handleNextMonth}
-                title="Next month"
-              >
-                <ChevronRight size={16} />
-              </button>
-            </div>
-
-            {/* Weekday Names Header */}
-            <div className="otal-cal-weekdays">
-              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => (
-                <div key={day} className="otal-cal-weekday">
-                  {day}
+          <CustomCalendar
+            value={activeCalendarField === 'to' ? (toDate || fromDate) : fromDate}
+            rangeFrom={fromDate}
+            rangeTo={toDate}
+            outputFormat="iso"
+            closeOnSelect={false}
+            ignoreRef={dateRef}
+            placement="bottom-left"
+            onChange={(isoStr) => handleDayClick(isoStr)}
+            onClose={() => setActiveCalendarField(null)}
+            footer={
+              <div className="otal-cal-footer" style={{ marginTop: '12px' }}>
+                <div className="otal-cal-helper-text">
+                  {!fromDate
+                    ? 'Select Check-in'
+                    : !toDate
+                    ? 'Select Check-out'
+                    : `${fromDate} → ${toDate}`}
                 </div>
-              ))}
-            </div>
-
-            {/* Days Matrix */}
-            <div className="otal-cal-grid">
-              {calendarDays.map((cell, idx) => {
-                const isToday = cell.dateStr === todayStr;
-                const isFrom = cell.dateStr === fromDate;
-                const isTo = cell.dateStr === toDate;
-                const inRange =
-                  fromDate && toDate && cell.dateStr > fromDate && cell.dateStr < toDate;
-
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    className={`otal-cal-day ${
-                      cell.isCurrentMonth ? 'current-month' : 'other-month'
-                    } ${isToday ? 'today' : ''} ${isFrom ? 'selected-from' : ''} ${
-                      isTo ? 'selected-to' : ''
-                    } ${inRange ? 'in-range' : ''}`}
-                    onClick={() => handleDayClick(cell.dateStr)}
-                  >
-                    {cell.dayNum}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Calendar Footer Shortcuts */}
-            <div className="otal-cal-footer">
-              <div className="otal-cal-helper-text">
-                {!fromDate
-                  ? 'Select Check-in'
-                  : !toDate
-                  ? 'Select Check-out'
-                  : `${fromDate} → ${toDate}`}
-              </div>
-              <div className="flex items-center gap-1.5">
-                {(fromDate || toDate) && (
+                <div className="flex items-center gap-1.5">
+                  {(fromDate || toDate) && (
+                    <button
+                      type="button"
+                      className="otal-cal-footer-btn clear"
+                      onClick={() => {
+                        if (onFromDateChange) onFromDateChange('');
+                        if (onToDateChange) onToDateChange('');
+                      }}
+                    >
+                      Clear
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="otal-cal-footer-btn clear"
+                    className="otal-cal-footer-btn today"
                     onClick={() => {
-                      if (onFromDateChange) onFromDateChange('');
+                      if (onFromDateChange) onFromDateChange(todayStr);
                       if (onToDateChange) onToDateChange('');
                     }}
                   >
-                    Clear
+                    Today
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="otal-cal-footer-btn today"
-                  onClick={() => {
-                    if (onFromDateChange) onFromDateChange(todayStr);
-                    if (onToDateChange) onToDateChange('');
-                  }}
-                >
-                  Today
-                </button>
+                </div>
               </div>
-            </div>
-          </div>
+            }
+          />
         )}
       </div>
 

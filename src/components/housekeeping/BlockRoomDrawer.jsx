@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import ReactDOM from 'react-dom';
 import { Ban, X, Calendar, Moon, ChevronDown } from 'lucide-react';
+import CustomDatePicker from '../common/CustomDatePicker';
 import './block-room-drawer.css';
 
 // Format ISO date (YYYY-MM-DD) to DD/MM/YYYY for display
@@ -355,9 +356,12 @@ export default function BlockRoomDrawer({
           {/* Row 1: Check-in / Out & Nights Row */}
           <div className="block-room-dates-row">
             {/* Check-in */}
-            <BlockRoomDatePicker
+            <CustomDatePicker
               label="Check-in"
+              required
               value={checkIn}
+              outputFormat="iso"
+              displayFormat="dmy"
               onChange={(val) => {
                 setCheckIn(val);
                 if (val > checkOut) {
@@ -375,9 +379,13 @@ export default function BlockRoomDrawer({
             </div>
 
             {/* Check-out */}
-            <BlockRoomDatePicker
+            <CustomDatePicker
               label="Check-out"
+              required
               value={checkOut}
+              minDate={checkIn}
+              outputFormat="iso"
+              displayFormat="dmy"
               onChange={(val) => {
                 setCheckOut(val);
               }}

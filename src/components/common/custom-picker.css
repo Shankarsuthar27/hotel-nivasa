@@ -138,12 +138,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   margin-bottom: 14px;
 }
 
 .custom-cal-nav-btn {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
   border: 1px solid #e2e8f0;
   background: #ffffff;
@@ -168,36 +169,114 @@
   cursor: not-allowed;
 }
 
-.custom-cal-title {
-  font-size: 15.5px;
+.custom-cal-selectors-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.custom-cal-pill-anchor {
+  position: relative;
+}
+
+.custom-cal-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 14px;
   font-weight: 700;
   color: #0f172a;
-  letter-spacing: -0.2px;
-  text-align: center;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: background 0.15s ease;
+  white-space: nowrap;
+  transition: all 0.15s ease;
 }
 
-.custom-cal-title:hover {
-  background: #f1f5f9;
+.custom-cal-pill-btn:hover,
+.custom-cal-pill-btn.open {
+  background: #f8fafc;
+  border-color: #cbd5e1;
 }
 
-.custom-cal-switch-btn {
-  background: none;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  padding: 3px 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #475569;
+.custom-cal-pill-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 144px;
+  max-height: 236px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #f1f5f9;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px -4px rgba(15, 23, 42, 0.15), 0 4px 10px -2px rgba(15, 23, 42, 0.06);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.custom-cal-pill-menu.year-menu {
+  min-width: 112px;
+}
+
+.custom-cal-pill-menu::-webkit-scrollbar {
+  width: 5px;
+}
+
+.custom-cal-pill-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.custom-cal-pill-menu::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 10px;
+}
+
+.custom-cal-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #334155;
+  text-align: left;
   cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-.custom-cal-switch-btn:hover {
+.custom-cal-dropdown-item:hover {
   background: #f1f5f9;
   color: #0f172a;
+}
+
+.custom-cal-dropdown-item.active {
+  background: #eff6ff;
+  color: #2563eb;
+  font-weight: 600;
+}
+
+.custom-cal-day-cell.in-range {
+  background: #eff6ff;
+}
+
+.custom-cal-day-btn.in-range-day {
+  color: #1d4ed8;
+  font-weight: 600;
 }
 
 /* Weekday Row (Su Mo Tu We Th Fr Sa) */

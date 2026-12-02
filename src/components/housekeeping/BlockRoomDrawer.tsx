@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import ReactDOM from 'react-dom';
 import { Ban, X, Calendar, Moon, ChevronDown } from 'lucide-react';
+import CustomDatePicker from '../common/CustomDatePicker';
 import './block-room-drawer.css';
 
 export interface BlockRoomData {
