@@ -529,6 +529,7 @@ export default function FolioModal({
                 category: chargeData.category,
                 particulars: chargeData.particulars,
                 amount: Number(chargeData.amount),
+                receiptNumber: chargeData.receiptNumber || '',
                 reference: chargeData.receiptNumber || chargeData.reference,
                 desc: chargeData.description || chargeData.category
               });
@@ -551,6 +552,7 @@ export default function FolioModal({
                 type: 'PAYMENT',
                 mode: paymentData.paymentMethod,
                 amount: Number(paymentData.amount),
+                receiptNumber: paymentData.receiptNumber || '',
                 reference: paymentData.receiptNumber || paymentData.reference,
                 desc: paymentData.description || `${paymentData.paymentMethod} Payment`
               });

@@ -115,6 +115,7 @@ export default function ReservationsListView({
             <tr className="res-list-thead-row">
               <th className="res-th-guest">Guest</th>
               <th className="res-th-code">Number/Code</th>
+              <th className="res-th-room">Room</th>
               <th className="res-th-booking-date">Booking Date</th>
               <th className="res-th-nights">Nights</th>
               <th className="res-th-stay-dates">Stay Dates</th>
@@ -125,7 +126,7 @@ export default function ReservationsListView({
           <tbody>
             {reservations.length === 0 ? (
               <tr>
-                <td colSpan="7" style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>
+                <td colSpan="8" style={{ textAlign: 'center', padding: '3rem', color: '#64748b' }}>
                   No reservations found matching the current filters.
                 </td>
               </tr>
@@ -162,6 +163,8 @@ export default function ReservationsListView({
 
                 const adults = res.adults !== undefined ? res.adults : 1;
                 const children = res.children !== undefined ? res.children : 0;
+                const rmNum = res.roomNumber || (res.roomId && res.roomId !== 'unassigned' ? String(res.roomId).replace(/^rm_/, '') : '');
+                const rtName = res.roomTypeName || res.roomType || '';
 
                 const statusInfo = getStatusBadge(res.status);
                 const isMenuOpen = openMenuId === res.id;
@@ -228,6 +231,45 @@ export default function ReservationsListView({
                       >
                         {bookingRef}
                       </span>
+                    </td>
+
+                    {/* 3. Room Column (Room Type + Room Number) */}
+                    <td className="res-td-room">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap' }}>
+                        {rtName && (
+                          <span
+                            style={{
+                              fontSize: '0.8rem',
+                              fontWeight: 600,
+                              color: '#1e293b',
+                              maxWidth: '110px',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap'
+                            }}
+                            title={rtName}
+                          >
+                            {rtName}
+                          </span>
+                        )}
+                        <span
+                          title={rmNum ? `Assigned rooms: ${rmNum}` : 'No room assigned'}
+                          style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          padding: '2px 7px',
+                          borderRadius: '9999px',
+                          fontSize: '0.73rem',
+                          fontWeight: 600,
+                          background: rmNum ? '#f1f5f9' : '#fef2f2',
+                          color: rmNum ? '#334155' : '#dc2626',
+                          border: rmNum ? '1px solid #e2e8f0' : '1px solid #fecaca',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0
+                        }}>
+                          {rmNum ? `Rm ${rmNum}` : 'Unassigned'}
+                        </span>
+                      </div>
                     </td>
 
                     {/* 3. Booking Date Column */}

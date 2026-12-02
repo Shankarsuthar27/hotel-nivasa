@@ -19,7 +19,7 @@
 .res-table-wrap {
   width: 100%;
   overflow-y: auto;
-  overflow-x: auto;
+  overflow-x: hidden;
   border-radius: 0;
   flex: 1;
   min-height: 0;
@@ -53,7 +53,7 @@
   border-spacing: 0 !important;
   text-align: left;
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .res-list-table thead {
@@ -76,8 +76,8 @@
   border-top: 1px solid #e2e8f0;
   border-bottom: 1px solid #e2e8f0;
   box-shadow: inset 0 -1px 0 #e2e8f0;
-  padding: 12px 16px;
-  font-size: 13px;
+  padding: 11px 10px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #475569;
   letter-spacing: 0.01em;
@@ -165,7 +165,7 @@
 }
 
 .res-list-tbody-row td {
-  padding: 14px 16px;
+  padding: 12px 10px;
   vertical-align: middle;
   color: #334155;
   white-space: nowrap;
@@ -188,7 +188,8 @@
 .res-guest-cell {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
 }
 
 .res-bed-icon-box {
@@ -218,9 +219,14 @@
 .res-guest-name {
   font-weight: 700;
   color: #0f172a;
-  font-size: 13.5px;
+  font-size: 13px;
   cursor: pointer;
   transition: color 0.15s ease;
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
 }
 
 .res-guest-name:hover {
@@ -253,7 +259,7 @@
 .res-code-cell {
   color: #475569;
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: 12.5px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -266,25 +272,25 @@
 /* Booking Date Column */
 .res-date-cell {
   color: #1e293b;
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 500;
 }
 
 /* Nights Column */
 .res-nights-cell {
   color: #0f172a;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 
 /* Stay Dates Column */
 .res-stay-dates-cell {
-  font-size: 13.5px;
+  font-size: 12.5px;
   color: #0f172a;
   font-weight: 600;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 5px;
 }
 
 .res-stay-dates-arrow {

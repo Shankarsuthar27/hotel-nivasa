@@ -29,6 +29,7 @@ import AddReservationView from './components/reservations/AddReservationView';
 import LoginView from './components/auth/LoginView';
 import ToastNotification from './components/common/ToastNotification';
 import AccessDeniedView from './components/common/AccessDeniedView';
+import GlobalTooltip from './components/common/GlobalTooltip';
 
 import { pmsStore } from './services/pmsStore';
 import { useRouter, navigate, ROUTES } from './services/router';
@@ -1073,6 +1074,8 @@ export default function App() {
         onSubmit={handleAddMaintenanceBlock}
         onDelete={handleDeleteMaintenanceBlock}
       />
+
+      <GlobalTooltip />
     </div>
   );
 }

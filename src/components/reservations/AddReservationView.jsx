@@ -2116,28 +2116,30 @@ export default function AddReservationView({
             <span>Send Confirmation Mail</span>
           </label>
 
-          {/* Dual Action Buttons: Check-In & Confirm Booking */}
+          {/* Dual Action Buttons: Check-In (only when check-in is today) & Confirm Booking */}
           <div className="add-res-billing-actions">
-            <button
-              type="button"
-              className={`btn-billing-checkin ${isRoomAssignedAndAvailable ? 'active' : 'disabled'} ${isSubmitting && submittingAction === 'checkin' ? 'loading' : ''}`}
-              onClick={(e) => handleConfirmBooking(e, 'in_house')}
-              disabled={isSubmitting || !isRoomAssignedAndAvailable}
-              title={
-                isRoomAssignedAndAvailable
-                  ? 'Direct Check-In (In-House)'
-                  : 'Assign an available room to enable Check-In'
-              }
-            >
-              {isSubmitting && submittingAction === 'checkin' ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" style={{ marginRight: '6px' }} />
-                  Checking In...
-                </>
-              ) : (
-                'Check-In'
-              )}
-            </button>
+            {normalizeDateStr(checkInDate) === todayStr && (
+              <button
+                type="button"
+                className={`btn-billing-checkin ${isRoomAssignedAndAvailable ? 'active' : 'disabled'} ${isSubmitting && submittingAction === 'checkin' ? 'loading' : ''}`}
+                onClick={(e) => handleConfirmBooking(e, 'in_house')}
+                disabled={isSubmitting || !isRoomAssignedAndAvailable}
+                title={
+                  isRoomAssignedAndAvailable
+                    ? 'Direct Check-In (In-House)'
+                    : 'Assign an available room to enable Check-In'
+                }
+              >
+                {isSubmitting && submittingAction === 'checkin' ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" style={{ marginRight: '6px' }} />
+                    Checking In...
+                  </>
+                ) : (
+                  'Check-In'
+                )}
+              </button>
+            )}
             <button
               type="button"
               className={`btn-billing-confirm-outline ${isSubmitting && submittingAction === 'confirm' ? 'loading' : ''}`}

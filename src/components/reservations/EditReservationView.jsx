@@ -1946,18 +1946,7 @@ export default function EditReservationView({
         </div>
       )}
 
-      {/* Checked Out Locked Notice Banner */}
-      {isCheckedOut && (
-        <div className="edit-res-locked-banner">
-          <div className="edit-res-locked-badge">
-            <ShieldCheck size={14} />
-            <span>Checked Out & Locked</span>
-          </div>
-          <span>
-            This reservation is checked out and finalized. Customer personal details, booking parameters, folio charges, and payment records are preserved in read-only mode and cannot be modified.
-          </span>
-        </div>
-      )}
+      {/* Checked Out Locked Notice Banner hidden */}
 
       {/* 3. Horizontal Navigation Tabs with Smooth Sliding Underline Animation */}
       <SlidingTabBar
@@ -1988,8 +1977,6 @@ export default function EditReservationView({
                     <div
                       className="add-sharer-popover-wrap"
                       ref={addSharerRef}
-                      onMouseEnter={() => setShowAddSharerTooltip(true)}
-                      onMouseLeave={() => setShowAddSharerTooltip(false)}
                     >
                       <button
                         type="button"
@@ -1999,17 +1986,6 @@ export default function EditReservationView({
                       >
                         <Plus size={15} strokeWidth={2.5} />
                       </button>
-
-                      {showAddSharerTooltip && (
-                        <div
-                          className="add-sharer-popover"
-                          onClick={handleOpenAddSharer}
-                          title="Add a room sharer"
-                        >
-                          <div className="add-sharer-popover-arrow" />
-                          <span className="add-sharer-popover-text">Add Sharer</span>
-                        </div>
-                      )}
                     </div>
                   )}
 
@@ -3595,7 +3571,9 @@ export default function EditReservationView({
                                 </div>
                               )}
                             </td>
-                            <td style={{ color: '#64748b' }}>{tx.reference || tx.receiptNumber || '-'}</td>
+                            <td style={{ color: '#64748b' }}>
+                              {tx.receiptNumber || (tx.reference && tx.reference !== '-' ? tx.reference : '') || tx.voucherNumber || '-'}
+                            </td>
                             <td>
                               <span style={{
                                 padding: '2px 8px',
@@ -4103,6 +4081,7 @@ export default function EditReservationView({
               date: chargeData.date || getTodayIsoDate(),
               category: chargeData.category,
               receiptNumber: chargeData.receiptNumber,
+              reference: chargeData.receiptNumber || chargeData.reference,
               amount: chargeData.amount,
               description: chargeData.description
             };
@@ -4131,6 +4110,7 @@ export default function EditReservationView({
               paymentMethod: paymentData.paymentMethod,
               amount: paymentData.amount,
               description: paymentData.description,
+              receiptNumber: paymentData.receiptNumber || '',
               reference: paymentData.receiptNumber || paymentData.reference
             };
             if (onAddFolioPayment) {

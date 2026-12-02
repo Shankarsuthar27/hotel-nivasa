@@ -540,7 +540,7 @@
   top: calc(100% + 8px);
   left: 0;
   z-index: 1250;
-  width: 236px;
+  width: 260px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 16px;
@@ -587,6 +587,16 @@
 
 .custom-time-digits.minute {
   color: #2563eb;
+}
+
+.custom-time-digits.period {
+  font-size: 14px;
+  font-weight: 700;
+  color: #2563eb;
+  background: #eff6ff;
+  padding: 2px 7px;
+  border-radius: 6px;
+  margin-left: 2px;
 }
 
 .custom-time-search-wrap {
@@ -646,6 +656,24 @@
 .custom-time-col::-webkit-scrollbar {
   width: 0;
   display: none;
+}
+
+.custom-time-period-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-left: 6px;
+  margin-left: 4px;
+  border-left: 1px solid #f1f5f9;
+}
+
+.custom-time-period-item {
+  width: 44px;
+  height: 32px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .custom-time-center-sep {

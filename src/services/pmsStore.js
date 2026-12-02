@@ -4165,6 +4165,12 @@ class PMSStore {
     };
 
     const effectiveDate = transaction.date ? normalizeDateStr(transaction.date) : getTodayIsoDate();
+    const cleanRec = String(
+      transaction.receiptNumber ||
+      (transaction.reference && transaction.reference !== '-' ? transaction.reference : '') ||
+      transaction.voucherNumber ||
+      ''
+    ).trim();
 
     const newTx = {
       id: transaction.id || `tx_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -4172,7 +4178,9 @@ class PMSStore {
       category: transaction.category || (Number(transaction.amount) < 0 ? 'Payment' : 'Room'),
       type: transaction.type || (Number(transaction.amount) < 0 ? 'PAYMENT' : 'EXTRA_SERVICE'),
       desc: transaction.desc || 'Folio Transaction',
-      voucherNumber: transaction.voucherNumber || transaction.reference || `VCH-${Math.floor(1000 + Math.random() * 9000)}`,
+      receiptNumber: cleanRec,
+      reference: cleanRec || '-',
+      voucherNumber: cleanRec || `VCH-${Math.floor(1000 + Math.random() * 9000)}`,
       amount: Number(transaction.amount) || 0,
       tax: Number(transaction.tax) || 0,
       direction: Number(transaction.amount) < 0 ? 'CREDIT' : 'DEBIT',
@@ -4263,7 +4271,7 @@ class PMSStore {
     return newTx;
   }
 
-  addFolioCharge(reservationId, { date, category, receiptNumber, amount, description }) {
+  addFolioCharge(reservationId, { date, category, receiptNumber, reference, amount, description }) {
     const res = this.reservations.find(r => r.id === reservationId);
     if (!res || !res.folioId) return null;
     const statusNorm = (res.status || '').toLowerCase().replace('-', '_').replace(' ', '_');
@@ -4298,6 +4306,11 @@ class PMSStore {
 
     const tax = res.isTaxExempt || res.isComplimentary ? 0 : Math.round(amt * 0.05 * 100) / 100;
     const effectiveDate = date ? normalizeDateStr(date) : getTodayIsoDate();
+    const cleanRec = String(
+      receiptNumber ||
+      (reference && reference !== '-' ? reference : '') ||
+      ''
+    ).trim();
 
     const newTx = {
       id: `tx_chg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -4305,7 +4318,9 @@ class PMSStore {
       category: category || 'Service (General Guest Services)',
       type: 'EXTRA_SERVICE',
       desc: description || category || 'Incidental / Service Charge',
-      voucherNumber: receiptNumber || `VCH-${Math.floor(1000 + Math.random() * 9000)}`,
+      receiptNumber: cleanRec,
+      reference: cleanRec || '-',
+      voucherNumber: cleanRec || `VCH-${Math.floor(1000 + Math.random() * 9000)}`,
       amount: amt,
       tax: tax,
       direction: 'DEBIT',
@@ -4345,7 +4360,7 @@ class PMSStore {
     return newTx;
   }
 
-  addFolioPayment(reservationId, { folioId, date, type, paymentMethod, amount, description, reference }) {
+  addFolioPayment(reservationId, { folioId, date, type, paymentMethod, amount, description, reference, receiptNumber }) {
     const res = this.reservations.find(r => r.id === reservationId);
     if (!res || !res.folioId) return null;
     const statusNorm = (res.status || '').toLowerCase().replace('-', '_').replace(' ', '_');
@@ -4379,6 +4394,11 @@ class PMSStore {
     this._lastPaymentCall = { reservationId, amount: amt, paymentMethod, timestamp: now };
 
     const effectiveDate = date ? normalizeDateStr(date) : (this.property?.businessDate && this.property.businessDate >= getTodayIsoDate() ? this.property.businessDate : getTodayIsoDate());
+    const cleanRec = String(
+      receiptNumber ||
+      (reference && reference !== '-' ? reference : '') ||
+      ''
+    ).trim();
 
     const newTx = {
       id: `tx_pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -4388,8 +4408,10 @@ class PMSStore {
       type: 'PAYMENT',
       paymentType: type || 'Settlement',
       paymentMethod: paymentMethod || 'UPI',
-      desc: description || `${type || 'Settlement'} Payment via ${paymentMethod || 'UPI'}${reference ? ` Ref: ${reference}` : ''}`,
-      voucherNumber: reference || `PAY-${Math.floor(1000 + Math.random() * 9000)}`,
+      desc: description || `${type || 'Settlement'} Payment via ${paymentMethod || 'UPI'}${cleanRec ? ` Ref: ${cleanRec}` : ''}`,
+      receiptNumber: cleanRec,
+      reference: cleanRec || '-',
+      voucherNumber: cleanRec || `PAY-${Math.floor(1000 + Math.random() * 9000)}`,
       amount: -Math.abs(amt),
       tax: 0,
       direction: 'CREDIT',
