@@ -38,6 +38,7 @@
   overflow: hidden;
   -ms-overflow-style: none;
   scrollbar-width: none;
+  
 }
 
 .booking-details-drawer::-webkit-scrollbar {
@@ -59,7 +60,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 1.15rem 1.75rem;
-  border-bottom: 1px solid #f1f5f9;
+ border-bottom: 0.8px solid #e2e8f0;
   background: #ffffff;
   flex-shrink: 0;
 }
@@ -133,9 +134,11 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  background: #ffffff;
+  background-color: #fafcfd;
+  line-height: 24px;
   box-sizing: border-box;
   overflow-y: auto;
+  border-right: 0.8px solid #e2e8f0;
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
@@ -333,8 +336,8 @@
 }
 
 .booking-info-tile {
-  background: #ffffff;
-  border: 1px solid #e8ecf2;
+  background-color: #fafcfd;
+  border: 1px solid #eaedf1;
   border-radius: 10px;
   padding: 0.75rem 1.1rem;
   display: flex;
@@ -343,6 +346,25 @@
   box-sizing: border-box;
   transition: all 0.15s ease;
   min-height: 58px;
+ /* border: 0.8px solid oklab(0.929 -0.00325318 -0.0125864 / 0.6); */
+
+
+div.bg-slate-50\/70 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  font-size: 16px;
+  line-height: 24px;
+  color: #020817;
+  background-color: color-mix(in oklab,var(--color-slate-50) 70%,transparent);
+  border: 0.8px solid oklab(0.929 -0.00325318 -0.0125864 / 0.6);
+  border-radius: 8px;
+  padding: 12px 12px 12px 12px;
+  cursor: crosshair;
+  transition: all;
+}
+
 }
 
 .booking-info-tile:hover {
@@ -427,11 +449,13 @@
 
 /* Special Requests Box matching screenshot */
 .booking-special-requests-box {
-  background-color: #ffffff;
+  color: #7b3306;
+  background-color: #fffbebb3;
   border: 1.5px solid #fef08a;
   border-radius: 14px;
   padding: 1.25rem 1.4rem;
-  min-height: 120px;
+  min-height: 50px;
+  line-height: 16px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;

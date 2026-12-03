@@ -449,3 +449,72 @@
   background-color: #2563eb;
   box-shadow: 0 2px 4px rgba(37, 99, 235, 0.2);
 }
+
+/* Tax Pricing Mode 2-Card Selector */
+.add-charge-tax-mode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.add-charge-tax-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background-color: #ffffff;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease;
+  box-sizing: border-box;
+}
+
+.add-charge-tax-mode-card:hover {
+  border-color: #cbd5e1;
+  background-color: #f8fafc;
+}
+
+.add-charge-tax-mode-card.selected {
+  border-color: #3b82f6;
+  background-color: #f8fbff;
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.15);
+}
+
+.add-charge-tax-mode-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.add-charge-tax-mode-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: #cbd5e1;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
+}
+
+.add-charge-tax-mode-card.selected .add-charge-tax-mode-dot {
+  background-color: #2563eb;
+}
+
+.add-charge-tax-mode-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #334155;
+  line-height: 1.2;
+}
+
+.add-charge-tax-mode-card.selected .add-charge-tax-mode-title {
+  color: #1e40af;
+}
+
+.add-charge-tax-mode-sub {
+  font-size: 0.74rem;
+  color: #64748b;
+  line-height: 1.25;
+}

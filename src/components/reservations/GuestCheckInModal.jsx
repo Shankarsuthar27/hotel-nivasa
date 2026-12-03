@@ -15,7 +15,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { pmsStore } from '../../services/pmsStore';
-import { normalizeDateStr, getCurrentTimeString, getAccurateArrivalTime } from '../../services/dateUtils';
+import { normalizeDateStr, getCurrentTimeString, getAccurateArrivalTime, formatTimeAmPm } from '../../services/dateUtils';
 
 export default function GuestCheckInModal({
   isOpen,
@@ -108,22 +108,35 @@ export default function GuestCheckInModal({
     return { isFull: false, occupantName: '', reason: '' };
   };
 
-  // Category rooms first, then other rooms in inventory
-  const categoryRooms = rooms.filter((rm) => {
-    if (reservation.roomTypeId) {
-      return rm.roomTypeId === reservation.roomTypeId;
+  // Show only rooms belonging to the booked room type selected in Room Configuration
+  const targetTypeId = reservation.roomTypeId || '';
+  const targetTypeName = String(
+    reservation.roomTypeName ||
+    reservation.roomType ||
+    roomTypes.find((rt) => rt.id === targetTypeId)?.name ||
+    ''
+  ).trim().toLowerCase();
+
+  const matchesBookedType = (rm) => {
+    if (targetTypeId) {
+      if (rm.roomTypeId === targetTypeId) return true;
+      if (targetTypeId === 'rt_standard' && (rm.roomTypeId === 'rt_normal' || rm.roomTypeId === 'rt_standard')) return true;
+      if (targetTypeId === 'rt_normal' && (rm.roomTypeId === 'rt_normal' || rm.roomTypeId === 'rt_standard')) return true;
+      return false;
+    }
+    if (targetTypeName) {
+      const rmTypeName = String(
+        rm.roomTypeName ||
+        roomTypes.find((rt) => rt.id === rm.roomTypeId)?.name ||
+        ''
+      ).trim().toLowerCase();
+      return rmTypeName === targetTypeName;
     }
     return true;
-  });
+  };
 
-  const otherRooms = rooms.filter((rm) => {
-    if (reservation.roomTypeId) {
-      return rm.roomTypeId !== reservation.roomTypeId;
-    }
-    return false;
-  });
-
-  const displayRooms = categoryRooms.length > 0 ? [...categoryRooms, ...otherRooms] : rooms;
+  const categoryRooms = rooms.filter(matchesBookedType);
+  const displayRooms = (targetTypeId || targetTypeName) ? categoryRooms : rooms;
 
   const availableCategoryRooms = categoryRooms.filter(rm => !getRoomOccupancy(rm).isFull);
   const isCategoryFull = categoryRooms.length > 0 && availableCategoryRooms.length === 0;
@@ -378,14 +391,14 @@ export default function GuestCheckInModal({
                 <span style={{ color: '#64748b', fontSize: '0.75rem', display: 'block' }}>Check-In</span>
                 <strong style={{ color: '#0f172a' }}>{checkInDate}</strong>
                 <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block' }}>
-                  {getAccurateArrivalTime(reservation)}
+                  {formatTimeAmPm(getAccurateArrivalTime(reservation))}
                 </span>
               </div>
               <div>
                 <span style={{ color: '#64748b', fontSize: '0.75rem', display: 'block' }}>Check-Out</span>
                 <strong style={{ color: '#0f172a' }}>{checkOutDate}</strong>
                 <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block' }}>
-                  {reservation.checkOutTime || '11:00'}
+                  {formatTimeAmPm(reservation.checkOutTime || '11:00')}
                 </span>
               </div>
               <div>

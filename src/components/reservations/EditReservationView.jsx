@@ -58,7 +58,7 @@ import SearchableSelect from '../common/SearchableSelect';
 import CustomTimePickerModal from '../common/CustomTimePickerModal';
 import SlidingTabBar from '../common/SlidingTabBar';
 import { getStatesForCountry, getCitiesForState } from '../../data/geoData';
-import { getTodayIsoDate, normalizeDateStr, isResMatchingRoom, getCurrentTimeString, formatTimeToHhMm, getAccurateArrivalTime } from '../../services/dateUtils';
+import { getTodayIsoDate, normalizeDateStr, isResMatchingRoom, getCurrentTimeString, formatTimeToHhMm, getAccurateArrivalTime, formatTimeAmPm } from '../../services/dateUtils';
 
 const EDIT_RES_TABS = [
   { id: 'guest', label: 'Guest Details' },
@@ -1801,7 +1801,7 @@ export default function EditReservationView({
                 style={{ cursor: isLocked ? 'default' : 'pointer' }}
                 title={!isLocked ? 'Click to edit arrival time' : undefined}
               >
-                <span>{checkInTime}</span>
+                <span>{formatTimeAmPm(checkInTime)}</span>
                 {!isLocked && <Pencil size={11} className="time-pencil-icon" />}
               </div>
               {editingTimeType === 'checkIn' && (
@@ -1843,7 +1843,7 @@ export default function EditReservationView({
                 style={{ cursor: isLocked ? 'default' : 'pointer' }}
                 title={!isLocked ? 'Click to edit departure time' : undefined}
               >
-                <span>{checkOutTime}</span>
+                <span>{formatTimeAmPm(checkOutTime)}</span>
                 {!isLocked && <Pencil size={11} className="time-pencil-icon" />}
               </div>
               {editingTimeType === 'checkOut' && (
@@ -4083,7 +4083,8 @@ export default function EditReservationView({
               receiptNumber: chargeData.receiptNumber,
               reference: chargeData.receiptNumber || chargeData.reference,
               amount: chargeData.amount,
-              description: chargeData.description
+              description: chargeData.description,
+              taxPricingMode: chargeData.taxPricingMode
             };
             if (onAddFolioCharge) {
               onAddFolioCharge(currentRes.id, payload);

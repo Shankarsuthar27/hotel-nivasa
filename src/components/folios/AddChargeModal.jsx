@@ -50,6 +50,7 @@ export default function AddChargeModal({
   const [selectedCategory, setSelectedCategory] = useState('');
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
   const [categorySearch, setCategorySearch] = useState('');
+  const [taxPricingMode, setTaxPricingMode] = useState('exclusive'); // 'exclusive' | 'inclusive'
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
 
@@ -76,6 +77,7 @@ export default function AddChargeModal({
       setSelectedCategory('');
       setIsCategoryDropdownOpen(false);
       setCategorySearch('');
+      setTaxPricingMode('exclusive');
       setAmount('');
       setDescription('');
     }
@@ -108,6 +110,7 @@ export default function AddChargeModal({
         reference: receiptNumber.trim() || '-',
         category: selectedCategory,
         particulars: selectedCategory.split(' (')[0] || selectedCategory,
+        taxPricingMode,
         amount: numAmount,
         description: description.trim() || selectedCategory
       });
@@ -266,6 +269,36 @@ export default function AddChargeModal({
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+
+          {/* Field 4.5: Tax Pricing Mode */}
+          <div className="add-charge-field-group">
+            <label className="add-charge-label">Tax Pricing Mode</label>
+            <div className="add-charge-tax-mode-grid">
+              <button
+                type="button"
+                className={`add-charge-tax-mode-card ${taxPricingMode === 'exclusive' ? 'selected' : ''}`}
+                onClick={() => setTaxPricingMode('exclusive')}
+              >
+                <div className="add-charge-tax-mode-header">
+                  <span className="add-charge-tax-mode-dot" />
+                  <span className="add-charge-tax-mode-title">Exclusive Tax</span>
+                </div>
+                <span className="add-charge-tax-mode-sub">Tax extra (Price + Tax)</span>
+              </button>
+
+              <button
+                type="button"
+                className={`add-charge-tax-mode-card ${taxPricingMode === 'inclusive' ? 'selected' : ''}`}
+                onClick={() => setTaxPricingMode('inclusive')}
+              >
+                <div className="add-charge-tax-mode-header">
+                  <span className="add-charge-tax-mode-dot" />
+                  <span className="add-charge-tax-mode-title">Inclusive Tax</span>
+                </div>
+                <span className="add-charge-tax-mode-sub">Tax included inside price</span>
+              </button>
             </div>
           </div>
 

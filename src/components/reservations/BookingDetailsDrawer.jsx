@@ -18,19 +18,24 @@ import {
   Building2,
   Briefcase,
   LogOut,
-  BedDouble
+  LogIn,
+  BedDouble,
+  PlusCircle
 } from 'lucide-react';
 import CustomTimePickerModal from '../common/CustomTimePickerModal';
 import GuestCheckOutModal from './GuestCheckOutModal';
+import GuestCheckInModal from './GuestCheckInModal';
+import AddChargeModal from '../folios/AddChargeModal';
 import { pmsStore } from '../../services/pmsStore';
-import { formatTimeToHhMm, getAccurateArrivalTime, formatBookingDateTime } from '../../services/dateUtils';
+import { formatTimeToHhMm, getAccurateArrivalTime, formatBookingDateTime, formatTimeAmPm, getTodayIsoDate } from '../../services/dateUtils';
 
 export default function BookingDetailsDrawer({
   isOpen,
   onClose,
   reservation,
   onEditReservation,
-  onCheckOut
+  onCheckOut,
+  onCheckIn
 }) {
   const bodyRef = useRef(null);
   const rightColRef = useRef(null);
@@ -40,6 +45,8 @@ export default function BookingDetailsDrawer({
   const [isEditingArrival, setIsEditingArrival] = useState(false);
   const [isEditingDeparture, setIsEditingDeparture] = useState(false);
   const [isCheckOutModalOpen, setIsCheckOutModalOpen] = useState(false);
+  const [isCheckInModalOpen, setIsCheckInModalOpen] = useState(false);
+  const [isAddChargeOpen, setIsAddChargeOpen] = useState(false);
 
   // Lock background scrolling when drawer is open
   useEffect(() => {
@@ -234,22 +241,47 @@ export default function BookingDetailsDrawer({
               {!isCancelled && !isNoShow ? (
                 <>
                   {!isCheckedOut && (
-                    <button
-                      type="button"
-                      className="booking-details-checkout-btn"
-                      onClick={() => {
-                        if (onCheckOut) {
-                          onClose();
-                          onCheckOut(reservation);
-                        } else {
-                          setIsCheckOutModalOpen(true);
-                        }
-                      }}
-                      title={`Check out Room ${reservation.roomNumber || ''}`}
-                    >
-                      <LogOut size={16} strokeWidth={2.4} />
-                      <span>Check Out</span>
-                    </button>
+                    <>
+                      {isConfirmed ? (
+                        <button
+                          type="button"
+                          className="booking-details-checkout-btn"
+                          style={{
+                            backgroundColor: '#059669',
+                            boxShadow: '0 1px 3px rgba(5, 150, 105, 0.2)'
+                          }}
+                          onClick={() => {
+                            if (onCheckIn) {
+                              onClose();
+                              onCheckIn(reservation);
+                            } else {
+                              setIsCheckInModalOpen(true);
+                            }
+                          }}
+                          title={`Check in ${reservation.roomNumber ? `Room ${reservation.roomNumber}` : 'Guest'}`}
+                        >
+                          <LogIn size={16} strokeWidth={2.4} />
+                          <span>Check In</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="booking-details-checkout-btn"
+                          onClick={() => {
+                            if (onCheckOut) {
+                              onClose();
+                              onCheckOut(reservation);
+                            } else {
+                              setIsCheckOutModalOpen(true);
+                            }
+                          }}
+                          title={`Check out Room ${reservation.roomNumber || ''}`}
+                        >
+                          <LogOut size={16} strokeWidth={2.4} />
+                          <span>Check Out</span>
+                        </button>
+                      )}
+                    </>
                   )}
 
                   <button
@@ -294,24 +326,25 @@ export default function BookingDetailsDrawer({
             </div>
 
             {/* Bottom Hotel Outline Illustration matching screenshot */}
-            <div className="booking-details-illustration-container">
-              <div className="booking-details-illustration-wrap">
-                <div className="booking-details-sun-circle" />
-                <svg viewBox="0 0 160 65" className="booking-details-hotel-illustration" fill="none" stroke="#94a3b8" strokeWidth="1.2">
-                  {/* Hills / Horizon line */}
-                  <path d="M10 55 Q 40 35, 80 50 T 150 55" stroke="#cbd5e1" />
-                  <path d="M0 58 L 160 58" stroke="#94a3b8" />
-                  {/* Minimalist Hotel Building */}
-                  <rect x="62" y="24" width="36" height="34" rx="1" fill="#ffffff" stroke="#94a3b8" strokeWidth="1.2" />
-                  <text x="80" y="34" fontSize="5.5" fontFamily="sans-serif" textAnchor="middle" fill="#64748b" stroke="none" fontWeight="600" letterSpacing="0.5">HOTEL</text>
-                  <rect x="69" y="42" width="6" height="6" stroke="#94a3b8" strokeWidth="1.2" />
-                  <rect x="85" y="42" width="6" height="6" stroke="#94a3b8" strokeWidth="1.2" />
-                  {/* Grass tufts */}
-                  <path d="M42 58 Q 38 42, 30 58 M46 58 Q 50 45, 54 58" stroke="#cbd5e1" strokeWidth="1.2" />
-                  <path d="M112 58 Q 116 42, 122 58 M118 58 Q 123 45, 128 58" stroke="#cbd5e1" strokeWidth="1.2" />
-                </svg>
-              </div>
-            </div>
+          
+
+            {!isCancelled && !isNoShow && !isCheckedOut && (
+              <button
+                type="button"
+                className="booking-details-edit-btn"
+                style={{
+                  marginTop: '0.75rem',
+                  borderColor: '#059669',
+                  color: '#059669',
+                  background: '#ecfdf5'
+                }}
+                onClick={() => setIsAddChargeOpen(true)}
+                title="Add charge to folio"
+              >
+                <PlusCircle size={15} />
+                <span>Add Charge</span>
+              </button>
+            )}
           </div>
 
           {/* Right Column: Individual Information & Special Requests */}
@@ -384,7 +417,7 @@ export default function BookingDetailsDrawer({
                         title={!isLocked ? 'Click to edit arrival time' : undefined}
                       >
                         <Clock size={12} color="#64748b" />
-                        <span>{displayCheckInTime}</span>
+                        <span>{formatTimeAmPm(displayCheckInTime)}</span>
                         {!isLocked && <Pencil size={11} color="#94a3b8" style={{ marginLeft: '2px' }} />}
                       </div>
                     )}
@@ -433,7 +466,7 @@ export default function BookingDetailsDrawer({
                         title={!isLocked ? 'Click to edit departure time' : undefined}
                       >
                         <Clock size={12} color="#64748b" />
-                        <span>{displayCheckOutTime}</span>
+                        <span>{formatTimeAmPm(displayCheckOutTime)}</span>
                         {!isLocked && <Pencil size={11} color="#94a3b8" style={{ marginLeft: '2px' }} />}
                       </div>
                     )}
@@ -494,31 +527,10 @@ export default function BookingDetailsDrawer({
                 </div>
 
                 {/* Tile 8: Business Account */}
-                <div className="booking-info-tile">
-                  <div className="booking-info-tile-content">
-                    <span className="booking-info-tile-label">Business Account</span>
-                    <span className="booking-info-tile-val font-bold">{companyLabel}</span>
-                    {gstinLabel ? (
-                      <span className="booking-info-tile-subtext" style={{ fontSize: '11px', color: '#64748b' }}>
-                        GSTIN: {gstinLabel}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="booking-info-tile-icon-box">
-                    <Building2 size={18} />
-                  </div>
-                </div>
+               
 
                 {/* Tile 9: Market Segment */}
-                <div className="booking-info-tile">
-                  <div className="booking-info-tile-content">
-                    <span className="booking-info-tile-label">Market Segment</span>
-                    <span className="booking-info-tile-val font-bold">{marketSegmentLabel}</span>
-                  </div>
-                  <div className="booking-info-tile-icon-box">
-                    <Briefcase size={18} />
-                  </div>
-                </div>
+                
               </div>
             </div>
 
@@ -556,6 +568,51 @@ export default function BookingDetailsDrawer({
             }
             setIsCheckOutModalOpen(false);
             onClose();
+          }}
+        />
+      )}
+
+      {/* Guest Check In Modal (when check in is initiated from drawer) */}
+      {isCheckInModalOpen && (
+        <GuestCheckInModal
+          isOpen={isCheckInModalOpen}
+          onClose={() => setIsCheckInModalOpen(false)}
+          reservation={reservation}
+          rooms={pmsStore.getState()?.rooms || []}
+          roomTypes={pmsStore.getState()?.roomTypes || []}
+          reservations={pmsStore.getState()?.reservations || []}
+          onAssignRoom={(resId, roomId) => {
+            pmsStore.assignRoom(resId, roomId);
+          }}
+          onConfirmCheckIn={(resId, roomId) => {
+            const resResult = pmsStore.checkInReservation(resId, roomId);
+            if (resResult && resResult.success === false) {
+              alert(resResult.message);
+              return;
+            }
+            setIsCheckInModalOpen(false);
+          }}
+        />
+      )}
+
+      {/* Add Charge Modal */}
+      {isAddChargeOpen && (
+        <AddChargeModal
+          isOpen={isAddChargeOpen}
+          reservation={reservation}
+          folio={pmsStore.getState()?.folios?.[reservation.folioId] || null}
+          onClose={() => setIsAddChargeOpen(false)}
+          onConfirmCharge={(chargeData) => {
+            pmsStore.addFolioCharge(reservation.id, {
+              date: chargeData.date || getTodayIsoDate(),
+              category: chargeData.category,
+              receiptNumber: chargeData.receiptNumber,
+              reference: chargeData.receiptNumber || chargeData.reference,
+              amount: chargeData.amount,
+              description: chargeData.description,
+              taxPricingMode: chargeData.taxPricingMode
+            });
+            setIsAddChargeOpen(false);
           }}
         />
       )}

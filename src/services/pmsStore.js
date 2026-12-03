@@ -3358,13 +3358,16 @@ class PMSStore {
       const folio = this.folios[res.folioId];
       const nonRoomCharges = (folio.transactions || []).filter((t) => t.type !== 'ROOM_CHARGE');
       const newRoomCharges = [];
-      const startDt = new Date(checkInDate);
-      const dailyTax = Math.round(taxAmount / newNights);
+      const normalizedIn = normalizeDateStr(checkInDate) || getTodayIsoDate();
+      const [sy, sm, sd] = normalizedIn.split('-').map(Number);
+      const basePerNightTax = Math.round((taxAmount / newNights) * 100) / 100;
 
       for (let i = 0; i < newNights; i++) {
-        const d = new Date(startDt);
-        d.setDate(d.getDate() + i);
-        const iso = d.toISOString().split('T')[0];
+        const d = new Date(sy, sm - 1, sd + i);
+        const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const nightTax = i === newNights - 1
+          ? Math.round((taxAmount - basePerNightTax * (newNights - 1)) * 100) / 100
+          : basePerNightTax;
         newRoomCharges.push({
           id: `tx_amend_${Date.now()}_${i}`,
           date: iso,
@@ -3372,7 +3375,7 @@ class PMSStore {
           category: 'Room (Room Rent / Accommodation)',
           desc: `Room Tariff - Room ${finalRoomNumber}`,
           amount: baseRate,
-          tax: dailyTax,
+          tax: nightTax,
           direction: 'DEBIT',
           isVoided: false
         });
@@ -3380,21 +3383,23 @@ class PMSStore {
 
       folio.transactions = [...newRoomCharges, ...nonRoomCharges];
       folio.roomNumber = finalRoomNumber;
-      this.folios[res.folioId] = folio;
+      this.folios[res.folioId] = { ...folio };
       this.recomputeFolioTotals(res.id);
       this.syncDocToFirestore('folios', res.folioId, this.folios[res.folioId]);
     }
 
+    const finalRes = this.getReservation(res.id) || updatedRes;
+
     this.logAudit(
       'AMEND_STAY',
       'RESERVATION',
-      updatedRes.bookingReference || updatedRes.id,
-      `Amended stay for ${updatedRes.primaryGuest?.name || 'Guest'} to ${checkInDate} - ${checkOutDate} (${newNights} Nights). Room ${finalRoomNumber}, Total ₹${totalAmount}.`,
+      finalRes.bookingReference || finalRes.id,
+      `Amended stay for ${finalRes.primaryGuest?.name || 'Guest'} to ${checkInDate} - ${checkOutDate} (${newNights} Nights). Room ${finalRoomNumber}, Total ₹${finalRes.totalAmount}.`,
       'HOTEL NIVASA',
       {
         actionType: 'STAY_EXTENDED',
-        reservationId: updatedRes.id,
-        bookingReference: updatedRes.bookingReference,
+        reservationId: finalRes.id,
+        bookingReference: finalRes.bookingReference,
         oldDates: `${res.checkInDate} → ${res.checkOutDate}`,
         newDates: `${checkInDate} → ${checkOutDate}`,
         affectedDates: [checkInDate, checkOutDate].filter(Boolean)
@@ -3402,9 +3407,9 @@ class PMSStore {
     );
 
     this.save();
-    this.syncDocToFirestore('reservations', updatedRes.id, updatedRes);
+    this.syncDocToFirestore('reservations', finalRes.id, finalRes);
     this.notify();
-    return updatedRes;
+    return finalRes;
   }
 
   assignRoom(resId, targetRoomId) {
@@ -4271,7 +4276,7 @@ class PMSStore {
     return newTx;
   }
 
-  addFolioCharge(reservationId, { date, category, receiptNumber, reference, amount, description }) {
+  addFolioCharge(reservationId, { date, category, receiptNumber, reference, amount, description, taxPricingMode = 'exclusive' }) {
     const res = this.reservations.find(r => r.id === reservationId);
     if (!res || !res.folioId) return null;
     const statusNorm = (res.status || '').toLowerCase().replace('-', '_').replace(' ', '_');
@@ -4304,7 +4309,18 @@ class PMSStore {
     }
     this._lastChargeCall = { reservationId, amount: amt, category, timestamp: now };
 
-    const tax = res.isTaxExempt || res.isComplimentary ? 0 : Math.round(amt * 0.05 * 100) / 100;
+    const isTaxExempt = Boolean(res.isTaxExempt || res.isComplimentary);
+    const isInclusive = taxPricingMode === 'inclusive';
+    const baseAmount = isTaxExempt
+      ? amt
+      : isInclusive
+      ? Math.round((amt / 1.05) * 100) / 100
+      : amt;
+    const tax = isTaxExempt
+      ? 0
+      : isInclusive
+      ? Math.round((amt - baseAmount) * 100) / 100
+      : Math.round(amt * 0.05 * 100) / 100;
     const effectiveDate = date ? normalizeDateStr(date) : getTodayIsoDate();
     const cleanRec = String(
       receiptNumber ||
@@ -4321,8 +4337,9 @@ class PMSStore {
       receiptNumber: cleanRec,
       reference: cleanRec || '-',
       voucherNumber: cleanRec || `VCH-${Math.floor(1000 + Math.random() * 9000)}`,
-      amount: amt,
+      amount: baseAmount,
       tax: tax,
+      taxPricingMode: isInclusive ? 'inclusive' : 'exclusive',
       direction: 'DEBIT',
       isVoided: false
     };

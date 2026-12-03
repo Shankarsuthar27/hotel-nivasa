@@ -6,7 +6,7 @@ import {
   X,
   FileText
 } from 'lucide-react';
-import { getAccurateArrivalTime } from '../../services/dateUtils';
+import { getAccurateArrivalTime, formatTimeAmPm } from '../../services/dateUtils';
 
 // Format date to "Nov 12, 2026"
 function formatDisplayDate(dateStr) {
@@ -105,8 +105,8 @@ export default function ReservationConfirmationModal({
   // Dates & Times
   const checkInDateFormatted = formatDisplayDate(reservation.checkInDate);
   const checkOutDateFormatted = formatDisplayDate(reservation.checkOutDate);
-  const checkInTimeFormatted = getAccurateArrivalTime(reservation);
-  const checkOutTimeFormatted = reservation.checkOutTime || '11:00';
+  const checkInTimeFormatted = formatTimeAmPm(getAccurateArrivalTime(reservation));
+  const checkOutTimeFormatted = formatTimeAmPm(reservation.checkOutTime || '11:00');
 
   // Guests & Rooms
   const adults = reservation.adults !== undefined ? reservation.adults : 1;

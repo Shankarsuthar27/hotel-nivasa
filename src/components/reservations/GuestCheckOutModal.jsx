@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   ArrowRight
 } from 'lucide-react';
+import { formatTimeAmPm } from '../../services/dateUtils';
 
 export default function GuestCheckOutModal({
   isOpen,
@@ -535,7 +536,7 @@ export default function GuestCheckOutModal({
                   Check-Out Date / Time Differs from Scheduled
                 </div>
                 <div style={{ fontSize: '0.84rem', color: '#475569', marginTop: '4px' }}>
-                  Scheduled: <strong>{formatDmy(scheduledDateIso)} at {scheduledTime}</strong> • Current: <strong>{formatDmy(currentDateIso)} at {currentTime}</strong>
+                  Scheduled: <strong>{formatDmy(scheduledDateIso)} at {formatTimeAmPm(scheduledTime)}</strong> • Current: <strong>{formatDmy(currentDateIso)} at {formatTimeAmPm(currentTime)}</strong>
                 </div>
               </div>
             </div>
@@ -561,7 +562,7 @@ export default function GuestCheckOutModal({
                   checked={shouldUpdateCheckOutTime}
                   onChange={() => setShouldUpdateCheckOutTime(true)}
                 />
-                <span>Update check-out date &amp; time to now ({formatDmy(currentDateIso)} at {currentTime})</span>
+                <span>Update check-out date &amp; time to now ({formatDmy(currentDateIso)} at {formatTimeAmPm(currentTime)})</span>
               </label>
               <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontWeight: !shouldUpdateCheckOutTime ? 600 : 500 }}>
                 <input
@@ -570,7 +571,7 @@ export default function GuestCheckOutModal({
                   checked={!shouldUpdateCheckOutTime}
                   onChange={() => setShouldUpdateCheckOutTime(false)}
                 />
-                <span>Keep previously set check-out ({formatDmy(scheduledDateIso)} at {scheduledTime})</span>
+                <span>Keep previously set check-out ({formatDmy(scheduledDateIso)} at {formatTimeAmPm(scheduledTime)})</span>
               </label>
             </div>
 

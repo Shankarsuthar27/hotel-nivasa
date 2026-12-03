@@ -96,6 +96,21 @@ export function formatTimeToHhMm(timeVal) {
 }
 
 /**
+ * Formats any time value ('14:05', '20:49', '11:00', Date, ISO) into 12-hour AM/PM (e.g. '2:05 PM', '8:49 PM', '11:00 AM')
+ */
+export function formatTimeAmPm(timeVal) {
+  if (!timeVal) return '';
+  const hhmm = formatTimeToHhMm(timeVal);
+  if (!hhmm || !hhmm.includes(':')) return String(timeVal);
+  const [hStr, mStr] = hhmm.split(':');
+  const h = parseInt(hStr, 10);
+  if (Number.isNaN(h)) return String(timeVal);
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 || 12;
+  return `${h12}:${mStr} ${period}`;
+}
+
+/**
  * Resolves the most accurate arrival / check-in time for a reservation:
  * 1. Explicit override if provided
  * 2. Actual check-in time (actualCheckInTime)

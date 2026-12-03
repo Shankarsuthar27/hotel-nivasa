@@ -311,7 +311,9 @@ const RoomRow = memo(function RoomRow({
             )
           : 0;
         const showGuestLabel = pillWidth >= 82;
-        const isCheckedOut = startingRes?.status === 'checked_out';
+        const startingStatus = String(startingRes?.status || '').toLowerCase().replace(/[\s-]/g, '_');
+        const isCheckedOut = startingStatus === 'checked_out';
+        const isConfirmed = startingStatus === 'confirmed';
 
         return (
           <td
@@ -340,11 +342,11 @@ const RoomRow = memo(function RoomRow({
             {/* Spanning Booking Pill (Half-day Check-in to Half-day Check-out) */}
             {startingRes && (
               <div
-                className={`tape-booking-pill ${isCheckedOut ? 'is-checked-out' : 'is-active'}`}
+                className={`tape-booking-pill ${isCheckedOut ? 'is-checked-out' : isConfirmed ? 'is-confirmed' : 'is-active'}`}
                 style={{
                   left: `${pillLeft}px`,
                   width: `${pillWidth}px`,
-                  backgroundColor: isCheckedOut ? '#6b7280' : '#2f7cf6'
+                  backgroundColor: isCheckedOut ? '#6b7280' : isConfirmed ? '#22c55e' : '#2f7cf6'
                 }}
                 onClick={(e) => {
                   e.stopPropagation();

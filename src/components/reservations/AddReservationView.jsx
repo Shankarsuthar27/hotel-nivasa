@@ -33,6 +33,7 @@ import {
   getTodayIsoDate,
   getNextDayIsoDate,
   getCurrentTimeString,
+  formatTimeAmPm,
   doDateRangesOverlap,
   isResMatchingRoom,
   formatBookingDateTime
@@ -138,7 +139,7 @@ function CustomTimePicker({ value, onChange, label = 'Time', required = true, pl
       >
         <div className="custom-time-left">
           <ClockIconCustom />
-          <span className="custom-time-text">{value || currentTimeFallback}</span>
+          <span className="custom-time-text">{formatTimeAmPm(value || currentTimeFallback)}</span>
         </div>
         <ChevronDownCustom isOpen={isOpen} />
       </div>
@@ -1937,16 +1938,6 @@ export default function AddReservationView({
                   >
                     <span>Guest</span>
                     {billTo === 'Guest' && <Check size={15} color="#3b82f6" strokeWidth={2.5} />}
-                  </div>
-                  <div
-                    className={`add-res-custom-popover-item ${billTo === 'Company' ? 'selected' : ''}`}
-                    onClick={() => {
-                      setBillTo('Company');
-                      setActiveDropdown(null);
-                    }}
-                  >
-                    <span>Company</span>
-                    {billTo === 'Company' && <Check size={15} color="#3b82f6" strokeWidth={2.5} />}
                   </div>
                 </div>
               )}

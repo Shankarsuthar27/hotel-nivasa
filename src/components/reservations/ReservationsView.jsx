@@ -125,8 +125,25 @@ export default function ReservationsView({
   const [deletingRes, setDeletingRes] = useState(null);
   const [amendStayReservation, setAmendStayReservation] = useState(null);
 
-  // Filters
-  const [statusFilter, setStatusFilter] = useState(initialStatusFilter || 'all');
+  // Filters (persist selected status filter across view switches & reloads)
+  const [statusFilter, setStatusFilter] = useState(() => {
+    if (initialStatusFilter && initialStatusFilter !== 'all') {
+      return initialStatusFilter;
+    }
+    try {
+      return localStorage.getItem('pms_reservations_status_filter') || 'all';
+    } catch {
+      return 'all';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('pms_reservations_status_filter', statusFilter);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [statusFilter]);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
