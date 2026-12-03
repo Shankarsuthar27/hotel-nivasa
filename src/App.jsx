@@ -459,8 +459,8 @@ export default function App() {
               pmsStore.checkInReservation(resId, roomId);
               showToast('Success: Check-in successful');
             }}
-            onCheckOut={(resId) => {
-              const res = pmsStore.checkOutReservation(resId);
+            onCheckOut={(resId, checkOutOptions) => {
+              const res = pmsStore.checkOutReservation(resId, checkOutOptions);
               if (res.success) {
                 showToast(`Success: Check-out successful. Room auto-flagged DIRTY.`);
               } else {
@@ -682,8 +682,8 @@ export default function App() {
                 pmsStore.checkInReservation(resId, roomId);
                 showToast('Success: Check-in successful');
               }}
-              onCheckOut={(resId) => {
-                const res = pmsStore.checkOutReservation(resId);
+              onCheckOut={(resId, checkOutOptions) => {
+                const res = pmsStore.checkOutReservation(resId, checkOutOptions);
                 if (res.success) {
                   showToast('Success: Check-out successful. Room auto-flagged DIRTY.');
                 } else {

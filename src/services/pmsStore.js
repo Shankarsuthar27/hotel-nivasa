@@ -3704,6 +3704,7 @@ class PMSStore {
         checkedOutAt: nowIso,
         actualCheckOutDate: effectiveActualDate,
         actualCheckOutTime: effectiveActualTime,
+        checkOutNote: options?.checkOutNote !== undefined ? String(options.checkOutNote).trim() : (r.checkOutNote || ''),
         updatedAt: nowIso
       };
     });

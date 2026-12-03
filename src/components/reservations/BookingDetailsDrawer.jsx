@@ -560,8 +560,8 @@ export default function BookingDetailsDrawer({
           onSettleFolio={(resId, mode, ref) => {
             pmsStore.settleFolio(reservation.folioId || resId, mode, 0, ref);
           }}
-          onConfirmCheckOut={(resId) => {
-            const resResult = pmsStore.checkOutReservation(resId);
+          onConfirmCheckOut={(resId, checkOutOptions) => {
+            const resResult = pmsStore.checkOutReservation(resId, checkOutOptions);
             if (resResult && resResult.success === false) {
               alert(resResult.message);
               return;

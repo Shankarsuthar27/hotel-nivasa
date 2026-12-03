@@ -1,6 +1,7 @@
 import React from 'react';
 import { X, Printer, Send, Building } from 'lucide-react';
 import { getAccurateArrivalTime, normalizeDateStr, formatTimeToHhMm } from '../../services/dateUtils';
+import { pmsStore } from '../../services/pmsStore';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -71,7 +72,8 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
   ].filter(Boolean).join(', ');
   const fullPropertyAddress = [propertyAddress, property?.postalCode].filter(Boolean).join(' - ');
 
-  const guestName = reservation.primaryGuest?.name || reservation.guestName || 'Guest';
+  const rawGuestName = reservation.primaryGuest?.name || reservation.guestName || 'Guest';
+  const guestName = String(rawGuestName).replace(/\s*-\s*$/, '').trim() || 'Guest';
   const guestCompany = reservation.company || reservation.primaryGuest?.company || '';
   const guestPhone = reservation.primaryGuest?.phone || reservation.guestPhone || 'N/A';
   const guestEmail = reservation.primaryGuest?.email || reservation.guestEmail || '';
@@ -83,6 +85,26 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
   const totalAmount = Number(reservation.totalAmount) || 0;
   const paidAmount = Number(reservation.paidAmount) || 0;
   const balanceDue = Math.max(0, Number(reservation.balanceDue ?? (totalAmount - paidAmount)) || 0);
+  const statusNorm = String(reservation.status || '').toLowerCase().replace(/[\s-]/g, '_');
+  const isCheckedOutStatus = statusNorm === 'checked_out';
+  const isConfirmedStatus = statusNorm === 'confirmed';
+
+  const liveFolio = reservation.folioId ? (pmsStore.getState()?.folios?.[reservation.folioId] || null) : null;
+  const extraDebitCharges = (liveFolio?.transactions || []).filter(
+    (t) => !t.isVoided && t.type !== 'ROOM_CHARGE' && (t.direction === 'DEBIT' || Number(t.amount) > 0)
+  );
+  const extraChargesTotal = extraDebitCharges.reduce(
+    (sum, t) => sum + (Number(t.amount) || 0) + (Number(t.tax) || 0),
+    0
+  );
+  const roomSectionTotal = extraDebitCharges.length > 0
+    ? Math.max(0, totalAmount - extraChargesTotal)
+    : totalAmount;
+  const roomTaxDisplay = extraDebitCharges.length > 0
+    ? (liveFolio?.transactions || [])
+        .filter((t) => !t.isVoided && t.type === 'ROOM_CHARGE')
+        .reduce((sum, t) => sum + (Number(t.tax) || 0), 0) || Number(reservation.taxAmount || 0)
+    : Number(reservation.taxAmount || 0);
 
   const handlePrint = () => {
     window.print();
@@ -202,14 +224,8 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
               {(() => {
                 const isCheckedOut = String(reservation.status || '').toLowerCase() === 'checked_out';
                 const checkInTimeFmt = formatVoucherTime(getAccurateArrivalTime(reservation));
-                const scheduledOutDate = normalizeDateStr(reservation.checkOutDate);
-                const scheduledOutTime = formatTimeToHhMm(reservation.checkOutTime || '11:00') || '11:00';
-                const actualOutDate = normalizeDateStr(reservation.actualCheckOutDate || reservation.checkOutDate);
-                const actualOutTime = formatTimeToHhMm(reservation.actualCheckOutTime || scheduledOutTime) || scheduledOutTime;
-                const hasActualDiff = isCheckedOut && (
-                  (reservation.actualCheckOutDate && actualOutDate !== scheduledOutDate) ||
-                  (reservation.actualCheckOutTime && actualOutTime !== scheduledOutTime)
-                );
+                const checkOutDateStr = normalizeDateStr(reservation.checkOutDate);
+                const checkOutTimeStr = formatTimeToHhMm(reservation.checkOutTime || '11:00') || '11:00';
 
                 return (
                   <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '0.25rem', display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -219,20 +235,12 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
                     <div>
                       Check-in: <strong>{formatVoucherDate(reservation.checkInDate)}</strong>{checkInTimeFmt ? `, ${checkInTimeFmt}` : ''}
                     </div>
-                    {isCheckedOut ? (
-                      <>
-                        <div style={{ color: '#0f766e', fontWeight: 600 }}>
-                          Checked Out: {formatVoucherDate(actualOutDate)}, {formatVoucherTime(actualOutTime)}
-                        </div>
-                        {hasActualDiff && (
-                          <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
-                            Scheduled Check-out: {formatVoucherDate(scheduledOutDate)}, {formatVoucherTime(scheduledOutTime)}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <div>
-                        Check-out: <strong>{formatVoucherDate(scheduledOutDate)}</strong>, {formatVoucherTime(scheduledOutTime)}
+                    <div style={isCheckedOut ? { color: '#0f766e', fontWeight: 600 } : undefined}>
+                      {isCheckedOut ? 'Checked Out' : 'Check-out'}: <strong>{formatVoucherDate(checkOutDateStr)}</strong>, {formatVoucherTime(checkOutTimeStr)}
+                    </div>
+                    {reservation.checkOutNote && String(reservation.checkOutNote).trim() !== '' && (
+                      <div style={{ marginTop: '2px', color: '#334155' }}>
+                        Check-out Note: <strong>{reservation.checkOutNote}</strong>
                       </div>
                     )}
                   </div>
@@ -269,9 +277,28 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
                 </td>
                 <td style={{ padding: '0.75rem', textAlign: 'center' }}>{nights}</td>
                 <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(reservation.baseRatePerNight)}</td>
-                <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(reservation.taxAmount)}</td>
-                <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 700 }}>₹{formatInr(totalAmount)}</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(roomTaxDisplay)}</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 700 }}>₹{formatInr(roomSectionTotal)}</td>
               </tr>
+              {extraDebitCharges.map((tx) => {
+                const txBase = Number(tx.amount) || 0;
+                const txTax = Number(tx.tax) || 0;
+                const txTotal = txBase + txTax;
+                return (
+                  <tr key={tx.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                    <td style={{ padding: '0.65rem 0.75rem' }}>
+                      <strong>{tx.category || 'Extra Charge'}</strong>
+                      {tx.desc && tx.desc !== tx.category && (
+                        <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{tx.desc}</div>
+                      )}
+                    </td>
+                    <td style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>1</td>
+                    <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right' }}>₹{formatInr(txBase)}</td>
+                    <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right' }}>₹{formatInr(txTax)}</td>
+                    <td style={{ padding: '0.65rem 0.75rem', textAlign: 'right', fontWeight: 700 }}>₹{formatInr(txTotal)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
             <tfoot>
               <tr>
@@ -285,7 +312,9 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
                 </td>
               </tr>
               <tr style={{ fontSize: '0.96rem', borderTop: '2px solid #0f172a' }}>
-                <td colSpan={4} style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 800 }}>Balance Payable at Check-In:</td>
+                <td colSpan={4} style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 800 }}>
+                  {isConfirmedStatus ? 'Balance Payable at Check-In:' : (isCheckedOutStatus ? 'Net Balance Due:' : 'Balance Due:')}
+                </td>
                 <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 800, color: balanceDue > 0 ? '#dc2626' : '#059669' }}>
                   {balanceDue > 0 ? `₹${formatInr(balanceDue)}` : '₹0.00 (Paid)'}
                 </td>
@@ -298,7 +327,7 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
             <p><strong>Hotel Policies & Terms:</strong></p>
             <ul style={{ paddingLeft: '1.25rem' }}>
               <li>Government-issued photo identification (Aadhaar, Passport, or Driving License) is mandatory for all adults upon check-in.</li>
-              <li>Standard Check-In time is {property?.checkInTime || '14:00'} hrs and Check-Out time is {property?.checkOutTime || '11:00'} hrs. Early check-in or late check-out is subject to room availability.</li>
+              <li>Standard Check-In time is {formatVoucherTime(property?.checkInTime || '14:00')} and Check-Out time is {formatVoucherTime(property?.checkOutTime || '11:00')}. Early check-in or late check-out is subject to room availability.</li>
               <li>Smoking is strictly prohibited in all indoor guest rooms and public spaces.</li>
             </ul>
           </div>
