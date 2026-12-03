@@ -727,20 +727,6 @@ export default function ReservationsListView({
                                 <span className="material-symbols-outlined">close</span>
                                 <span>Cancel Reservation</span>
                               </button>
-                              <button
-                                className="radix-menu-item"
-                                role="menuitem"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setOpenMenuId(null);
-                                  setShowPrintSubmenu(false);
-                                  if (onNoShowReservation) onNoShowReservation(res.id);
-                                  else if (onCancelReservation) onCancelReservation(res.id);
-                                }}
-                              >
-                                <span className="material-symbols-outlined">block</span>
-                                <span>No-Show</span>
-                              </button>
                               <div
                                 className="radix-menu-item-sub-trigger"
                                 onMouseEnter={() => setShowPrintSubmenu(true)}

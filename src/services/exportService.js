@@ -675,6 +675,8 @@ export function exportGuestDetailsExcel(
     const endIso = rangeEndInfo.iso;
 
     const targetReservations = (reservations || []).filter((r) => {
+      const statusNorm = String(r?.status || '').toLowerCase().trim();
+      if (statusNorm === 'cancelled' || statusNorm === 'canceled') return false;
       const checkInIso = toIsoDateString(r.checkInDate);
       const checkOutIso = toIsoDateString(r.checkOutDate);
       if (!checkInIso && !checkOutIso) return true;
@@ -1625,6 +1627,8 @@ export function generateGuestDetailsExport(reservations = []) {
 
   const rows = [];
   target.forEach((r) => {
+    const statusNorm = String(r?.status || '').toLowerCase().trim();
+    if (statusNorm === 'cancelled' || statusNorm === 'canceled') return;
     const resCode = r.bookingReference
       ? r.bookingReference.replace('#', '')
       : (r.id ? r.id.toUpperCase() : 'RES_1');

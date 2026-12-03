@@ -82,29 +82,36 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
   const nights = Number(reservation.nights) || 1;
   const adults = Number(reservation.adults) || 1;
   const children = Number(reservation.children) || 0;
-  const totalAmount = Number(reservation.totalAmount) || 0;
-  const paidAmount = Number(reservation.paidAmount) || 0;
-  const balanceDue = Math.max(0, Number(reservation.balanceDue ?? (totalAmount - paidAmount)) || 0);
   const statusNorm = String(reservation.status || '').toLowerCase().replace(/[\s-]/g, '_');
   const isCheckedOutStatus = statusNorm === 'checked_out';
   const isConfirmedStatus = statusNorm === 'confirmed';
+  const isCancelledStatus = statusNorm === 'cancelled' || statusNorm === 'canceled';
+
+  const totalAmount = isCancelledStatus ? 0 : (Number(reservation.totalAmount) || 0);
+  const paidAmount = Number(reservation.paidAmount) || 0;
+  const balanceDue = isCancelledStatus ? 0 : Math.max(0, Number(reservation.balanceDue ?? (totalAmount - paidAmount)) || 0);
 
   const liveFolio = reservation.folioId ? (pmsStore.getState()?.folios?.[reservation.folioId] || null) : null;
-  const extraDebitCharges = (liveFolio?.transactions || []).filter(
-    (t) => !t.isVoided && t.type !== 'ROOM_CHARGE' && (t.direction === 'DEBIT' || Number(t.amount) > 0)
-  );
+  const extraDebitCharges = isCancelledStatus
+    ? []
+    : (liveFolio?.transactions || []).filter(
+        (t) => !t.isVoided && t.type !== 'ROOM_CHARGE' && (t.direction === 'DEBIT' || Number(t.amount) > 0)
+      );
   const extraChargesTotal = extraDebitCharges.reduce(
     (sum, t) => sum + (Number(t.amount) || 0) + (Number(t.tax) || 0),
     0
   );
-  const roomSectionTotal = extraDebitCharges.length > 0
-    ? Math.max(0, totalAmount - extraChargesTotal)
-    : totalAmount;
-  const roomTaxDisplay = extraDebitCharges.length > 0
-    ? (liveFolio?.transactions || [])
-        .filter((t) => !t.isVoided && t.type === 'ROOM_CHARGE')
-        .reduce((sum, t) => sum + (Number(t.tax) || 0), 0) || Number(reservation.taxAmount || 0)
-    : Number(reservation.taxAmount || 0);
+  const roomRateDisplay = isCancelledStatus ? 0 : (Number(reservation.baseRatePerNight) || 0);
+  const roomSectionTotal = isCancelledStatus
+    ? 0
+    : (extraDebitCharges.length > 0 ? Math.max(0, totalAmount - extraChargesTotal) : totalAmount);
+  const roomTaxDisplay = isCancelledStatus
+    ? 0
+    : (extraDebitCharges.length > 0
+        ? (liveFolio?.transactions || [])
+            .filter((t) => !t.isVoided && t.type === 'ROOM_CHARGE')
+            .reduce((sum, t) => sum + (Number(t.tax) || 0), 0) || Number(reservation.taxAmount || 0)
+        : Number(reservation.taxAmount || 0));
 
   const handlePrint = () => {
     window.print();
@@ -276,7 +283,7 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
                   </div>
                 </td>
                 <td style={{ padding: '0.75rem', textAlign: 'center' }}>{nights}</td>
-                <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(reservation.baseRatePerNight)}</td>
+                <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(roomRateDisplay)}</td>
                 <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(roomTaxDisplay)}</td>
                 <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 700 }}>₹{formatInr(roomSectionTotal)}</td>
               </tr>
@@ -316,7 +323,7 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
                   {isConfirmedStatus ? 'Balance Payable at Check-In:' : (isCheckedOutStatus ? 'Net Balance Due:' : 'Balance Due:')}
                 </td>
                 <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 800, color: balanceDue > 0 ? '#dc2626' : '#059669' }}>
-                  {balanceDue > 0 ? `₹${formatInr(balanceDue)}` : '₹0.00 (Paid)'}
+                  {isCancelledStatus ? '₹0.00 (Cancelled)' : (balanceDue > 0 ? `₹${formatInr(balanceDue)}` : '₹0.00 (Paid)')}
                 </td>
               </tr>
             </tfoot>

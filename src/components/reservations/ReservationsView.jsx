@@ -377,10 +377,6 @@ export default function ReservationsView({
   const handleEditReservation = (r) => {
     if (!r) return;
     const statusNorm = (r.status || '').toLowerCase().replace('-', '_').replace(' ', '_');
-    if (statusNorm === 'cancelled') {
-      alert('Cancelled reservations cannot be edited.');
-      return;
-    }
     if (statusNorm === 'no_show') {
       alert('No-Show reservations cannot be edited.');
       return;
@@ -396,7 +392,7 @@ export default function ReservationsView({
   if (editingReservation) {
     const currentRes = reservations.find((r) => r.id === editingReservation.id) || editingReservation;
     const currentStatusNorm = (currentRes?.status || '').toLowerCase().replace('-', '_').replace(' ', '_');
-    if (currentStatusNorm === 'cancelled' || currentStatusNorm === 'no_show') {
+    if (currentStatusNorm === 'no_show') {
       setEditingReservation(null);
       return null;
     }

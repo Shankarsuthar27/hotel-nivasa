@@ -76,9 +76,12 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
     gstin: recipientGstin
   };
 
+  const statusNorm = String(reservation.status || '').toLowerCase().trim();
+  const isCancelledStatus = statusNorm === 'cancelled' || statusNorm === 'canceled';
+
   const transactions = Array.isArray(folio?.transactions) ? folio.transactions : [];
   const invoiceSummary = generateTaxInvoiceSummary(
-    transactions,
+    isCancelledStatus ? [] : transactions,
     property,
     guestWithGstin
   );
@@ -90,7 +93,7 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
     }
     return sum;
   }, 0);
-  const balanceDue = Math.max(0, Math.round((invoiceSummary.totalGross - totalPayments) * 100) / 100);
+  const balanceDue = isCancelledStatus ? 0 : Math.max(0, Math.round((invoiceSummary.totalGross - totalPayments) * 100) / 100);
 
   const placeOfSupply = resolvePlaceOfSupply(
     recipientGstin,
@@ -303,7 +306,9 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
                     colSpan={invoiceSummary.isInterstate ? 6 : 7}
                     style={{ padding: '1rem', textAlign: 'center', color: '#64748b' }}
                   >
-                    No taxable charges posted on this folio yet.
+                    {isCancelledStatus
+                      ? 'Reservation cancelled — charges and balance due are ₹0.00.'
+                      : 'No taxable charges posted on this folio yet.'}
                   </td>
                 </tr>
               ) : (

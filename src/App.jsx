@@ -281,15 +281,12 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
 
-  // Disallow editing cancelled or no-show reservations - redirect to /reservations with toast
+  // Disallow editing no-show reservations - redirect to /reservations with toast
   useEffect(() => {
     if (editingReservation) {
       const target = state.reservations.find((r) => r.id === editingReservation.id) || editingReservation;
       const statusNorm = (target?.status || '').toLowerCase().replace('-', '_').replace(' ', '_');
-      if (statusNorm === 'cancelled') {
-        showToast('⚠️ Cancelled reservations cannot be edited.');
-        navigate('/reservations');
-      } else if (statusNorm === 'no_show') {
+      if (statusNorm === 'no_show') {
         showToast('⚠️ No-Show reservations cannot be edited.');
         navigate('/reservations');
       }
@@ -432,7 +429,7 @@ export default function App() {
         <LoginView onLoginSuccess={handleLoginSuccess} teamMembers={state.teamMembers} />
       ) : activeTab === 'login' ? (
         <LoginView onLoginSuccess={handleLoginSuccess} teamMembers={state.teamMembers} />
-      ) : editingReservation && !['cancelled', 'no_show'].includes((((state.reservations.find((r) => r.id === editingReservation.id) || editingReservation).status || '').toLowerCase().replace('-', '_').replace(' ', '_'))) ? (
+      ) : editingReservation && ((state.reservations.find((r) => r.id === editingReservation.id) || editingReservation).status || '').toLowerCase().replace('-', '_').replace(' ', '_') !== 'no_show' ? (
         <div className="edit-res-fullscreen-overlay">
           <EditReservationView
             reservation={state.reservations.find((r) => r.id === editingReservation.id) || editingReservation}
@@ -649,10 +646,6 @@ export default function App() {
               }}
               onEditReservation={(res) => {
                 const statusNorm = (res?.status || '').toLowerCase().replace('-', '_').replace(' ', '_');
-                if (statusNorm === 'cancelled') {
-                  showToast('⚠️ Cancelled reservations cannot be edited.');
-                  return;
-                }
                 if (statusNorm === 'no_show') {
                   showToast('⚠️ No-Show reservations cannot be edited.');
                   return;
@@ -715,10 +708,6 @@ export default function App() {
               onNoShowReservation={handleNoShowReservation}
               onEditReservation={(res) => {
                 const statusNorm = (res?.status || '').toLowerCase().replace('-', '_').replace(' ', '_');
-                if (statusNorm === 'cancelled') {
-                  showToast('⚠️ Cancelled reservations cannot be edited.');
-                  return;
-                }
                 if (statusNorm === 'no_show') {
                   showToast('⚠️ No-Show reservations cannot be edited.');
                   return;
@@ -1060,7 +1049,11 @@ export default function App() {
       <GstInvoiceModal
         isOpen={isInvoiceOpen}
         onClose={() => setIsInvoiceOpen(false)}
-        reservation={selectedResForInvoice}
+        reservation={
+          selectedResForInvoice
+            ? (state.reservations.find((r) => r.id === selectedResForInvoice.id) || selectedResForInvoice)
+            : null
+        }
         folio={selectedResForInvoice ? state.folios[selectedResForInvoice.folioId] : null}
         property={state.property}
       />

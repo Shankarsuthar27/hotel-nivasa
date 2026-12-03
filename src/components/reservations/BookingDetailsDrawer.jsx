@@ -237,10 +237,10 @@ export default function BookingDetailsDrawer({
                 </div>
               </div>
 
-              {/* Action Buttons: Check Out (when In-House or staying) + Edit Reservation */}
-              {!isCancelled && !isNoShow ? (
+              {/* Action Buttons: Check In / Check Out + Edit Reservation */}
+              {!isNoShow ? (
                 <>
-                  {!isCheckedOut && (
+                  {!isCheckedOut && !isCancelled && (
                     <>
                       {isConfirmed ? (
                         <button

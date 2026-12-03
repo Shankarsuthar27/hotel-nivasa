@@ -551,19 +551,6 @@ export default function ReservationCard({
                       <X size={16} className="shrink-0" />
                       <span>Cancel Reservation</span>
                     </button>
-                    <button
-                      className="radix-menu-item"
-                      role="menuitem"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onNoShow) onNoShow(reservation.id);
-                        else if (onCancel) onCancel(reservation.id);
-                        if (onToggleMenu) onToggleMenu(e);
-                      }}
-                    >
-                      <Ban size={16} className="shrink-0" />
-                      <span>No-Show</span>
-                    </button>
                     <div
                       className="radix-menu-item-sub-trigger"
                       onMouseEnter={() => setShowPrintSubmenu(true)}
