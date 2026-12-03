@@ -535,7 +535,7 @@ export default function BookingDetailsDrawer({
             </div>
 
             {/* Section 2: Special Requests */}
-            <div className="booking-details-section">
+            <div className="booking-details-section booking-details-special-section">
               <div className="booking-details-section-header">
                 <MessageSquare size={16} className="booking-details-section-icon" />
                 <h4 className="booking-details-section-title">Special Requests</h4>

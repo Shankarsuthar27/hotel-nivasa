@@ -448,6 +448,11 @@ div.bg-slate-50\/70 {
 }
 
 /* Special Requests Box matching screenshot */
+.booking-details-special-section {
+  margin-top: auto;
+  padding-top: 0.75rem;
+}
+
 .booking-special-requests-box {
   color: #7b3306;
   background-color: #fffbebb3;
