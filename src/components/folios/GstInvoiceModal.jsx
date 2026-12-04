@@ -1,6 +1,66 @@
 import React from 'react';
 import { X, Printer, FileText } from 'lucide-react';
 import { generateTaxInvoiceSummary, resolvePlaceOfSupply } from '../../services/taxEngine';
+import { normalizeDateStr } from '../../services/dateUtils';
+import hotelNivasaLogo from '../../assets/hotel-nivasa-logo.png';
+
+const INVOICE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatInvoiceStayDate(dateVal) {
+  const iso = normalizeDateStr(dateVal);
+  if (!iso) return 'N/A';
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return iso;
+  const [, y, m, d] = match;
+  const monthIdx = parseInt(m, 10) - 1;
+  return `${d} ${INVOICE_MONTHS[monthIdx] || m} ${y}`;
+}
+
+function formatPaymentMethodLabel(method) {
+  if (!method) return 'Cash';
+  const raw = String(method).trim();
+  const key = raw.toLowerCase().replace(/[\s_-]+/g, '_');
+  const map = {
+    upi: 'UPI',
+    cash: 'Cash',
+    card: 'Card',
+    credit_card: 'Credit Card',
+    debit_card: 'Debit Card',
+    bank_transfer: 'Bank Transfer',
+    neft: 'NEFT',
+    rtgs: 'RTGS',
+    imps: 'IMPS',
+    cheque: 'Cheque',
+    online: 'Online',
+    wallet: 'Wallet'
+  };
+  return map[key] || raw.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function extractPaymentDetails(transactions = [], reservation = {}, fallbackPaidAmount = 0) {
+  const list = (transactions || [])
+    .filter((tx) => tx && !tx.isVoided && (tx.type === 'PAYMENT' || tx.direction === 'CREDIT' || tx.direction === 'Credit' || Number(tx.amount) < 0))
+    .map((tx) => {
+      const methodLabel = formatPaymentMethodLabel(tx.paymentMethod || tx.mode || reservation.paymentMode || reservation.paymentMethod || 'Cash');
+      const rawRef = tx.receiptNumber || (tx.reference && tx.reference !== '-' ? tx.reference : '') || tx.voucherNumber || '';
+      return {
+        methodLabel,
+        ref: String(rawRef).trim(),
+        amount: Math.abs(Number(tx.amount) || 0)
+      };
+    });
+
+  if (list.length === 0 && fallbackPaidAmount > 0) {
+    const methodLabel = formatPaymentMethodLabel(reservation.paymentMode || reservation.paymentMethod || 'Cash');
+    const rawRef = reservation.paymentReference || reservation.receiptNumber || '';
+    list.push({
+      methodLabel,
+      ref: String(rawRef).trim(),
+      amount: fallbackPaidAmount
+    });
+  }
+  return list;
+}
 
 function formatInr(amount) {
   return (Number(amount) || 0).toLocaleString('en-IN', {
@@ -93,6 +153,7 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
     }
     return sum;
   }, 0);
+  const paymentDetails = extractPaymentDetails(transactions, reservation, totalPayments || Number(reservation.paidAmount || 0));
   const balanceDue = isCancelledStatus ? 0 : Math.max(0, Math.round((invoiceSummary.totalGross - totalPayments) * 100) / 100);
 
   const placeOfSupply = resolvePlaceOfSupply(
@@ -160,16 +221,26 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
         {/* Printable Tax Invoice Document */}
         <div className="modal-body printable-document" style={{ padding: '2.25rem' }}>
           {/* Document Header */}
-          <div style={{ textAlign: 'center', marginBottom: '1.25rem', borderBottom: '2px solid #0f172a', paddingBottom: '0.9rem', position: 'relative' }}>
-            <h1 style={{ fontSize: '1.45rem', fontWeight: 900, textTransform: 'uppercase', color: '#0f172a', letterSpacing: '0.04em', margin: 0 }}>
-              TAX INVOICE
-            </h1>
-            <p style={{ fontSize: '0.78rem', color: '#475569', fontWeight: 600, margin: '0.2rem 0 0' }}>
-              (Issued under Section 31 of Central Goods and Services Tax Act, 2017)
-            </p>
-            <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 600, marginTop: '0.2rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Original for Recipient
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', borderBottom: '2px solid #0f172a', paddingBottom: '0.9rem', gap: '1rem' }}>
+            <div style={{ width: '96px', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+              <img
+                src={hotelNivasaLogo}
+                alt={propertyLegalName}
+                style={{ height: '64px', width: 'auto', objectFit: 'contain' }}
+              />
             </div>
+            <div style={{ textAlign: 'center', flex: 1 }}>
+              <h1 style={{ fontSize: '1.45rem', fontWeight: 900, textTransform: 'uppercase', color: '#0f172a', letterSpacing: '0.04em', margin: 0 }}>
+                TAX INVOICE
+              </h1>
+              <p style={{ fontSize: '0.78rem', color: '#475569', fontWeight: 600, margin: '0.2rem 0 0' }}>
+                (Issued under Section 31 of Central Goods and Services Tax Act, 2017)
+              </p>
+              <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 600, marginTop: '0.2rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Original for Recipient
+              </div>
+            </div>
+            <div style={{ width: '96px', flexShrink: 0 }} />
           </div>
 
           {/* Supplier & Recipient Meta Grid */}
@@ -229,7 +300,7 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
                   <tr>
                     <td style={{ padding: '0.22rem 0', color: '#64748b' }}>Stay Period:</td>
                     <td style={{ padding: '0.22rem 0', fontWeight: 600, textAlign: 'right', fontSize: '0.74rem', color: '#0f172a' }}>
-                      {reservation.checkInDate} to {reservation.checkOutDate}
+                      <strong>{formatInvoiceStayDate(reservation.checkInDate)}</strong> – <strong>{formatInvoiceStayDate(reservation.checkOutDate)}</strong>
                       {nights !== null ? ` (${nights} ${nights === 1 ? 'Night' : 'Nights'})` : ''}
                     </td>
                   </tr>
@@ -396,6 +467,20 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
                     <td style={{ padding: '0.15rem 0', color: '#64748b' }}>Payments Received:</td>
                     <td style={{ padding: '0.15rem 0', textAlign: 'right', fontWeight: 600, color: '#16a34a' }}>₹{formatInr(totalPayments)}</td>
                   </tr>
+                  {paymentDetails.length > 0 && (
+                    <tr>
+                      <td colSpan={2} style={{ padding: '0.15rem 0 0.25rem', fontSize: '0.72rem', color: '#475569' }}>
+                        {paymentDetails.map((p, idx) => (
+                          <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                            <span>
+                              {p.methodLabel}{p.ref ? ` (Ref: ${p.ref})` : ''}
+                            </span>
+                            <span style={{ fontWeight: 600 }}>₹{formatInr(p.amount)}</span>
+                          </div>
+                        ))}
+                      </td>
+                    </tr>
+                  )}
                   <tr style={{ borderTop: '1px solid #e2e8f0' }}>
                     <td style={{ padding: '0.25rem 0 0', fontWeight: 800, color: '#0f172a' }}>Balance Due:</td>
                     <td style={{ padding: '0.25rem 0 0', textAlign: 'right', fontWeight: 800, color: balanceDue > 0 ? '#dc2626' : '#16a34a' }}>

@@ -2,6 +2,7 @@ import React from 'react';
 import { X, Printer, Send, Building } from 'lucide-react';
 import { getAccurateArrivalTime, normalizeDateStr, formatTimeToHhMm } from '../../services/dateUtils';
 import { pmsStore } from '../../services/pmsStore';
+import hotelNivasaLogo from '../../assets/hotel-nivasa-logo.png';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -60,6 +61,52 @@ function formatStatus(status) {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function formatPaymentMethodLabel(method) {
+  if (!method) return 'Cash';
+  const raw = String(method).trim();
+  const key = raw.toLowerCase().replace(/[\s_-]+/g, '_');
+  const map = {
+    upi: 'UPI',
+    cash: 'Cash',
+    card: 'Card',
+    credit_card: 'Credit Card',
+    debit_card: 'Debit Card',
+    bank_transfer: 'Bank Transfer',
+    neft: 'NEFT',
+    rtgs: 'RTGS',
+    imps: 'IMPS',
+    cheque: 'Cheque',
+    online: 'Online',
+    wallet: 'Wallet'
+  };
+  return map[key] || raw.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function extractPaymentDetails(transactions = [], reservation = {}, fallbackPaidAmount = 0) {
+  const list = (transactions || [])
+    .filter((tx) => tx && !tx.isVoided && (tx.type === 'PAYMENT' || tx.direction === 'CREDIT' || tx.direction === 'Credit' || Number(tx.amount) < 0))
+    .map((tx) => {
+      const methodLabel = formatPaymentMethodLabel(tx.paymentMethod || tx.mode || reservation.paymentMode || reservation.paymentMethod || 'Cash');
+      const rawRef = tx.receiptNumber || (tx.reference && tx.reference !== '-' ? tx.reference : '') || tx.voucherNumber || '';
+      return {
+        methodLabel,
+        ref: String(rawRef).trim(),
+        amount: Math.abs(Number(tx.amount) || 0)
+      };
+    });
+
+  if (list.length === 0 && fallbackPaidAmount > 0) {
+    const methodLabel = formatPaymentMethodLabel(reservation.paymentMode || reservation.paymentMethod || 'Cash');
+    const rawRef = reservation.paymentReference || reservation.receiptNumber || '';
+    list.push({
+      methodLabel,
+      ref: String(rawRef).trim(),
+      amount: fallbackPaidAmount
+    });
+  }
+  return list;
+}
+
 export default function BookingVoucherModal({ isOpen, onClose, reservation, property }) {
   if (!isOpen || !reservation) return null;
 
@@ -92,6 +139,7 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
   const balanceDue = isCancelledStatus ? 0 : Math.max(0, Number(reservation.balanceDue ?? (totalAmount - paidAmount)) || 0);
 
   const liveFolio = reservation.folioId ? (pmsStore.getState()?.folios?.[reservation.folioId] || null) : null;
+  const paymentDetails = extractPaymentDetails(liveFolio?.transactions || [], reservation, paidAmount);
   const extraDebitCharges = isCancelledStatus
     ? []
     : (liveFolio?.transactions || []).filter(
@@ -151,18 +199,26 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
         {/* Printable Voucher Body */}
         <div className="modal-body printable-document" style={{ padding: '2rem' }}>
           {/* Hotel Letterhead */}
+         {/* Hotel Letterhead */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #0f172a', paddingBottom: '1.25rem', marginBottom: '1.5rem', gap: '1rem' }}>
-            <div>
-              <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>{propertyName}</h2>
-              {fullPropertyAddress && (
-                <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '0.25rem 0 0' }}>{fullPropertyAddress}</p>
-              )}
-              <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '0.15rem 0 0' }}>
-                Tel: {property?.phone || 'N/A'} • Email: {property?.email || 'N/A'}
-              </p>
-              <p style={{ fontSize: '0.75rem', color: '#0f172a', fontWeight: 600, margin: '0.2rem 0 0' }}>
-                GSTIN: <span style={{ fontFamily: 'var(--font-mono)', color: propertyGstin ? '#0f172a' : '#64748b' }}>{propertyGstin || 'Unregistered'}</span>
-              </p>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.5rem' }}>
+              <img
+                src={hotelNivasaLogo}
+                alt={propertyName}
+                style={{ height: '60px', width: 'auto', objectFit: 'contain', display: 'block' }}
+              />
+              <div>
+                <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>{propertyName}</h2>
+                {fullPropertyAddress && (
+                  <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '0.25rem 0 0' }}>{fullPropertyAddress}</p>
+                )}
+                <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '0.15rem 0 0' }}>
+                  Tel: {property?.phone || 'N/A'} • Email: {property?.email || 'N/A'}
+                </p>
+                <p style={{ fontSize: '0.75rem', color: '#0f172a', fontWeight: 600, margin: '0.2rem 0 0' }}>
+                  GSTIN: <span style={{ fontFamily: 'var(--font-mono)', color: propertyGstin ? '#0f172a' : '#64748b' }}>{propertyGstin || 'Unregistered'}</span>
+                </p>
+              </div>
             </div>
             <div style={{ textAlign: 'right', flexShrink: 0 }}>
               <div style={{
@@ -318,6 +374,20 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
                   {paidAmount > 0 ? `-₹${formatInr(paidAmount)}` : '₹0.00'}
                 </td>
               </tr>
+              {paymentDetails.length > 0 && (
+                <tr>
+                  <td colSpan={4} style={{ padding: '0.2rem 0.75rem 0.45rem', textAlign: 'right', verticalAlign: 'top', fontSize: '0.76rem', color: '#64748b' }}>
+                    Payment Type &amp; Ref:
+                  </td>
+                  <td style={{ padding: '0.2rem 0.75rem 0.45rem', textAlign: 'right', fontSize: '0.76rem', color: '#0f172a', fontWeight: 600 }}>
+                    {paymentDetails.map((p, idx) => (
+                      <div key={idx}>
+                        {p.methodLabel}{p.ref ? ` (Ref: ${p.ref})` : ''}{paymentDetails.length > 1 ? ` — ₹${formatInr(p.amount)}` : ''}
+                      </div>
+                    ))}
+                  </td>
+                </tr>
+              )}
               <tr style={{ fontSize: '0.96rem', borderTop: '2px solid #0f172a' }}>
                 <td colSpan={4} style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 800 }}>
                   {isConfirmedStatus ? 'Balance Payable at Check-In:' : (isCheckedOutStatus ? 'Net Balance Due:' : 'Balance Due:')}
