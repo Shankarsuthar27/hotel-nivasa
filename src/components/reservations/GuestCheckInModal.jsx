@@ -15,7 +15,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { pmsStore } from '../../services/pmsStore';
-import { normalizeDateStr, getCurrentTimeString, getAccurateArrivalTime, formatTimeAmPm } from '../../services/dateUtils';
+import { normalizeDateStr, getCurrentTimeString, getAccurateArrivalTime, formatTimeAmPm, formatDmyDate } from '../../services/dateUtils';
 
 export default function GuestCheckInModal({
   isOpen,
@@ -152,8 +152,8 @@ export default function GuestCheckInModal({
   const guestName = reservation.primaryGuest?.name || 'Guest';
   const phone = reservation.primaryGuest?.phone || reservation.phone || '-';
   const email = reservation.primaryGuest?.email || reservation.email || '-';
-  const checkInDate = reservation.checkInDate || '26/10/2026';
-  const checkOutDate = reservation.checkOutDate || '27/10/2026';
+  const checkInDate = formatDmyDate(reservation.checkInDate || '2026-10-26');
+  const checkOutDate = formatDmyDate(reservation.checkOutDate || '2026-10-27');
   const nights = reservation.nights || 1;
   const adults = reservation.adults || 1;
   const children = reservation.children !== undefined ? reservation.children : 0;

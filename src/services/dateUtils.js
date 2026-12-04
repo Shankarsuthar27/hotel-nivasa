@@ -267,6 +267,19 @@ export function formatDisplayDate(dateStr) {
 }
 
 /**
+ * Formats any date string (YYYY-MM-DD, DD/MM/YYYY, Date, ISO) into DD-MM-YYYY (e.g. "04-12-2026")
+ */
+export function formatDmyDate(dateStr) {
+  if (!dateStr) return '—';
+  const clean = normalizeDateStr(dateStr);
+  const match = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) {
+    return `${match[3]}-${match[2]}-${match[1]}`;
+  }
+  return String(dateStr);
+}
+
+/**
  * Formats any reservation or timestamp into authoritative OTAL PMS Booking Date & Time:
  * "26 Nov 2026, 1:08 PM"
  */

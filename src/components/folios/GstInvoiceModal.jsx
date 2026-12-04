@@ -1,7 +1,7 @@
 import React from 'react';
 import { X, Printer, FileText } from 'lucide-react';
 import { generateTaxInvoiceSummary, resolvePlaceOfSupply } from '../../services/taxEngine';
-import { normalizeDateStr } from '../../services/dateUtils';
+import { normalizeDateStr, formatDmyDate } from '../../services/dateUtils';
 import hotelNivasaLogo from '../../assets/hotel-nivasa-logo.png';
 
 const INVOICE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -281,7 +281,7 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
                   <tr>
                     <td style={{ padding: '0.22rem 0', color: '#64748b' }}>Invoice Date:</td>
                     <td style={{ padding: '0.22rem 0', fontWeight: 700, textAlign: 'right', color: '#0f172a' }}>
-                      {invoiceDate}
+                      {formatDmyDate(invoiceDate)}
                     </td>
                   </tr>
                   <tr>
@@ -388,7 +388,7 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
                     <td style={{ padding: '0.5rem', textAlign: 'center', borderRight: '1px solid #cbd5e1' }}>{item.itemIndex}</td>
                     <td style={{ padding: '0.5rem', borderRight: '1px solid #cbd5e1' }}>
                       <strong>{item.description}</strong>
-                      <div style={{ fontSize: '0.68rem', color: '#64748b' }}>Date: {item.date}</div>
+                      <div style={{ fontSize: '0.68rem', color: '#64748b' }}>Date: {formatDmyDate(item.date)}</div>
                     </td>
                     <td style={{ padding: '0.5rem', textAlign: 'center', borderRight: '1px solid #cbd5e1', fontFamily: 'var(--font-mono)' }}>
                       {item.sacCode}

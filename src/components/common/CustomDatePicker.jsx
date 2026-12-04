@@ -74,7 +74,7 @@ export function toIsoDate(year, month, day) {
 export function toDmyDate(year, month, day) {
   const mm = String(month + 1).padStart(2, '0');
   const dd = String(day).padStart(2, '0');
-  return `${dd}/${mm}/${year}`;
+  return `${dd}-${mm}-${year}`;
 }
 
 /**

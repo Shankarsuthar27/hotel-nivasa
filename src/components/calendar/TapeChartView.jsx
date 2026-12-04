@@ -19,7 +19,7 @@ import CozyWideToggle from './CozyWideToggle';
 import OccupancyProgressBar from './OccupancyProgressBar';
 import { pmsStore } from '../../services/pmsStore';
 import { navigate } from '../../services/router';
-import { normalizeDateStr, isResMatchingRoom, getNextDayIsoDate, getTodayIsoDate } from '../../services/dateUtils';
+import { normalizeDateStr, isResMatchingRoom, getNextDayIsoDate, getTodayIsoDate, formatDmyDate } from '../../services/dateUtils';
 
 // ==========================================
 // Memoized Subcomponents for Peak Performance
@@ -336,7 +336,7 @@ const RoomRow = memo(function RoomRow({
                 ? `${coveringRes.primaryGuest?.name || 'Guest'} (${(coveringRes.status || '').toUpperCase()}) - ₹${coveringRes.totalAmount?.toLocaleString()}`
                 : coveringMb
                 ? `Maintenance: ${coveringMb.reason}`
-                : `Click to book or block Room ${room.roomNumber} on ${col.isoStr}`
+                : `Click to book or block Room ${room.roomNumber} on ${formatDmyDate(col.isoStr)}`
             }
           >
             {/* Spanning Booking Pill (Half-day Check-in to Half-day Check-out) */}

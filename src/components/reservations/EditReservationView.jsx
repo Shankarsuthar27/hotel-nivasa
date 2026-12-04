@@ -58,7 +58,7 @@ import SearchableSelect from '../common/SearchableSelect';
 import CustomTimePickerModal from '../common/CustomTimePickerModal';
 import SlidingTabBar from '../common/SlidingTabBar';
 import { getStatesForCountry, getCitiesForState } from '../../data/geoData';
-import { getTodayIsoDate, normalizeDateStr, isResMatchingRoom, getCurrentTimeString, formatTimeToHhMm, getAccurateArrivalTime, formatTimeAmPm } from '../../services/dateUtils';
+import { getTodayIsoDate, normalizeDateStr, isResMatchingRoom, getCurrentTimeString, formatTimeToHhMm, getAccurateArrivalTime, formatTimeAmPm, formatDmyDate } from '../../services/dateUtils';
 
 const EDIT_RES_TABS = [
   { id: 'guest', label: 'Guest Details' },
@@ -3872,7 +3872,7 @@ export default function EditReservationView({
                           </div>
                           <div style={{ fontWeight: 600, color: '#475569', fontSize: '0.78rem', marginTop: '0.2rem' }}>Folio Operations:</div>
                           <div className="audit-pill-neutral">
-                            Date: {item.dateVal} &nbsp; amount: {Number(item.amount || 0).toFixed(2)} &nbsp; tax Amount: {Number(item.taxAmount || 0).toFixed(2)}
+                            Date: {formatDmyDate(item.dateVal)} &nbsp; amount: {Number(item.amount || 0).toFixed(2)} &nbsp; tax Amount: {Number(item.taxAmount || 0).toFixed(2)}
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.2rem' }}>
                             <span style={{ color: '#64748b', fontSize: '0.78rem' }}>Status:</span>

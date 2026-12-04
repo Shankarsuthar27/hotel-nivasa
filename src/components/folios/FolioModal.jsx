@@ -17,7 +17,7 @@ import {
 
 import AddPaymentModal from './AddPaymentModal';
 import AddChargeModal from './AddChargeModal';
-import { getTodayIsoDate } from '../../services/dateUtils';
+import { getTodayIsoDate, formatDmyDate } from '../../services/dateUtils';
 
 export default function FolioModal({
   isOpen,
@@ -136,7 +136,7 @@ export default function FolioModal({
               </span>
             </div>
             <p style={{ fontSize: '0.78rem', color: '#64748b' }}>
-              Room <strong>{reservation.roomNumber}</strong> • {reservation.checkInDate} to {reservation.checkOutDate} ({reservation.nights} Nights) • Folio: <strong>{folio.folioNumber}</strong>
+              Room <strong>{reservation.roomNumber}</strong> • {formatDmyDate(reservation.checkInDate)} to {formatDmyDate(reservation.checkOutDate)} ({reservation.nights} Nights) • Folio: <strong>{folio.folioNumber}</strong>
             </p>
           </div>
 
