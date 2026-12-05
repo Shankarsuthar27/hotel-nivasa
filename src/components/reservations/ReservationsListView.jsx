@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, Smile, MoreVertical } from 'lucide-react';
+import { User, Users, Smile, MoreVertical } from 'lucide-react';
 import { formatBookingDateTime } from '../../services/dateUtils';
 export { formatBookingDateTime };
 import './reservations-list.css';
@@ -165,6 +165,19 @@ export default function ReservationsListView({
                 const children = res.children !== undefined ? res.children : 0;
                 const rmNum = res.roomNumber || (res.roomId && res.roomId !== 'unassigned' ? String(res.roomId).replace(/^rm_/, '') : '');
                 const rtName = res.roomTypeName || res.roomType || '';
+                const groupRooms = (Array.isArray(res.allocatedRooms) && res.allocatedRooms.length > 0)
+                  ? res.allocatedRooms
+                  : (Array.isArray(res.configuredRooms) && res.configuredRooms.length > 0 ? res.configuredRooms : []);
+                const totalRoomsNum = Math.max(groupRooms.length, Number(res.roomsCount) || 1);
+                const isGroupRes = totalRoomsNum > 1;
+                const allRoomNums = groupRooms
+                  .map((gr) => String(gr?.roomNumber || (gr?.roomId ? String(gr.roomId).replace(/^rm_/, '') : '')).trim())
+                  .filter(Boolean);
+                const roomNumsDisplay = allRoomNums.length > 0
+                  ? (allRoomNums.length > 2 ? `${allRoomNums.slice(0, 2).join(', ')} +${allRoomNums.length - 2}` : allRoomNums.join(', '))
+                  : rmNum;
+                const fullRoomsListText = allRoomNums.length > 0 ? allRoomNums.join(', ') : rmNum;
+                const planCodeText = res.ratePlanCode || res.ratePlanName || groupRooms[0]?.ratePlanCode || '';
 
                 const statusInfo = getStatusBadge(res.status);
                 const isMenuOpen = openMenuId === res.id;
@@ -195,16 +208,36 @@ export default function ReservationsListView({
                           <BedIcon size={18} color={isCheckedOut ? '#64748b' : '#2563eb'} />
                         </div>
                         <div className="res-guest-info">
-                          <span
-                            className="res-guest-name"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (onOpenDetailsDrawer) onOpenDetailsDrawer(res);
-                            }}
-                            title="Click to view booking details"
-                          >
-                            {guestName}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                            <span
+                              className="res-guest-name"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (onOpenDetailsDrawer) onOpenDetailsDrawer(res);
+                              }}
+                              title="Click to view booking details"
+                            >
+                              {guestName}
+                            </span>
+                            {isGroupRes && (
+                              <span
+                                title={`Group Reservation (${totalRoomsNum} Rooms)`}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  width: '22px',
+                                  height: '18px',
+                                  borderRadius: '9999px',
+                                  backgroundColor: '#9333ea',
+                                  color: '#ffffff',
+                                  flexShrink: 0
+                                }}
+                              >
+                                <Users size={11} strokeWidth={2.4} />
+                              </span>
+                            )}
+                          </div>
                           <div className="res-guest-occupancy">
                             <span className="res-occupancy-item">
                               <User size={13} className="res-occupancy-icon" />
@@ -235,40 +268,48 @@ export default function ReservationsListView({
 
                     {/* 3. Room Column (Room Type + Room Number) */}
                     <td className="res-td-room">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap' }}>
-                        {rtName && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap' }}>
+                          {rtName && (
+                            <span
+                              style={{
+                                fontSize: '0.8rem',
+                                fontWeight: 600,
+                                color: '#1e293b',
+                                maxWidth: '110px',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap'
+                              }}
+                              title={rtName}
+                            >
+                              {rtName}
+                            </span>
+                          )}
                           <span
+                            title={fullRoomsListText ? `Assigned rooms: ${fullRoomsListText}` : 'No room assigned'}
                             style={{
-                              fontSize: '0.8rem',
-                              fontWeight: 600,
-                              color: '#1e293b',
-                              maxWidth: '110px',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap'
-                            }}
-                            title={rtName}
-                          >
-                            {rtName}
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            padding: '2px 7px',
+                            borderRadius: '9999px',
+                            fontSize: '0.73rem',
+                            fontWeight: 600,
+                            background: roomNumsDisplay ? '#f1f5f9' : '#fef2f2',
+                            color: roomNumsDisplay ? '#334155' : '#dc2626',
+                            border: roomNumsDisplay ? '1px solid #e2e8f0' : '1px solid #fecaca',
+                            whiteSpace: 'nowrap',
+                            flexShrink: 0
+                          }}>
+                            {roomNumsDisplay ? `Rm ${roomNumsDisplay}` : 'Unassigned'}
+                          </span>
+                        </div>
+                        {isGroupRes && (
+                          <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 500 }}>
+                            {totalRoomsNum} Rms ({isInHouse ? `${totalRoomsNum}/${totalRoomsNum} In` : isCheckedOut ? `${totalRoomsNum}/${totalRoomsNum} Out` : `${totalRoomsNum} Booked`})
+                            {planCodeText ? ` · ${planCodeText}` : ''}
                           </span>
                         )}
-                        <span
-                          title={rmNum ? `Assigned rooms: ${rmNum}` : 'No room assigned'}
-                          style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          padding: '2px 7px',
-                          borderRadius: '9999px',
-                          fontSize: '0.73rem',
-                          fontWeight: 600,
-                          background: rmNum ? '#f1f5f9' : '#fef2f2',
-                          color: rmNum ? '#334155' : '#dc2626',
-                          border: rmNum ? '1px solid #e2e8f0' : '1px solid #fecaca',
-                          whiteSpace: 'nowrap',
-                          flexShrink: 0
-                        }}>
-                          {rmNum ? `Rm ${rmNum}` : 'Unassigned'}
-                        </span>
                       </div>
                     </td>
 

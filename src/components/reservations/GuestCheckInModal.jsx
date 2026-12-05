@@ -37,12 +37,37 @@ export default function GuestCheckInModal({
   const [isAssigning, setIsAssigning] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Multi-room group check-in state
+  const rawGroupRooms = (Array.isArray(reservation?.allocatedRooms) && reservation.allocatedRooms.length > 0)
+    ? reservation.allocatedRooms
+    : (Array.isArray(reservation?.configuredRooms) && reservation.configuredRooms.length > 0 ? reservation.configuredRooms : []);
+  const isGroupBooking = rawGroupRooms.length > 1;
+  const [groupRows, setGroupRows] = useState([]);
+
   // Sync when reservation changes
   useEffect(() => {
     if (reservation) {
       setSelectedRoomId(reservation.roomId || '');
       setAssignedRoomNumber(reservation.roomNumber || '');
       setAssignSuccessMsg('');
+      const srcRooms = (Array.isArray(reservation.allocatedRooms) && reservation.allocatedRooms.length > 0)
+        ? reservation.allocatedRooms
+        : (Array.isArray(reservation.configuredRooms) && reservation.configuredRooms.length > 0 ? reservation.configuredRooms : []);
+      setGroupRows(
+        srcRooms.map((rm, idx) => ({
+          idx,
+          roomId: rm?.roomId || '',
+          roomNumber: rm?.roomNumber || (rm?.roomId ? String(rm.roomId).replace(/^rm_/, '') : ''),
+          roomTypeId: rm?.roomTypeId || reservation.roomTypeId || '',
+          roomTypeName: rm?.roomTypeName || reservation.roomTypeName || 'Room',
+          ratePlanCode: rm?.ratePlanCode || reservation.ratePlanCode || '',
+          ratePlanName: rm?.ratePlanName || rm?.ratePlanCode || '',
+          adults: Number(rm?.adults) || 1,
+          children: Number(rm?.children) || 0,
+          rate: Number(rm?.rate) || Number(reservation.baseRatePerNight) || 0,
+          isTaxInclusive: typeof rm?.isTaxInclusive === 'boolean' ? rm.isTaxInclusive : Boolean(reservation.isTaxInclusive)
+        }))
+      );
     }
   }, [reservation]);
 
@@ -229,6 +254,501 @@ export default function GuestCheckInModal({
   }, [isOpen]);
 
   if (!isOpen || !reservation) return null;
+
+  const formatDayBadge = (dateStr) => {
+    const iso = normalizeDateStr(dateStr);
+    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    const m = iso ? iso.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
+    if (!m) return { day: '—', mon: '' };
+    return {
+      day: String(parseInt(m[3], 10)),
+      mon: months[parseInt(m[2], 10) - 1] || ''
+    };
+  };
+
+  const handleGroupRoomChange = (rowIdx, nextRoomIdOrNum) => {
+    const rmObj = rooms.find((r) => r.id === nextRoomIdOrNum || r.roomNumber === nextRoomIdOrNum);
+    if (rmObj) {
+      const occ = getRoomOccupancy(rmObj);
+      if (occ.isFull) {
+        alert(`Cannot assign: Room ${rmObj.roomNumber} is FULL (${occ.reason}).`);
+        return;
+      }
+    }
+    const updated = groupRows.map((row, idx) => {
+      if (idx !== rowIdx) return row;
+      return {
+        ...row,
+        roomId: rmObj ? rmObj.id : '',
+        roomNumber: rmObj ? rmObj.roomNumber : ''
+      };
+    });
+    setGroupRows(updated);
+    const firstAssigned = updated.find((r) => r.roomId || r.roomNumber) || updated[0] || {};
+    pmsStore.updateReservation(reservation.id, {
+      allocatedRooms: updated,
+      roomId: firstAssigned.roomId || '',
+      roomNumber: firstAssigned.roomNumber || ''
+    });
+  };
+
+  const handleGroupCheckInAll = () => {
+    if (isSubmitting) return;
+    const unassigned = groupRows.filter((r) => !r.roomId && !r.roomNumber);
+    if (unassigned.length > 0) {
+      alert(`Please assign rooms for all ${groupRows.length} rows before checking in.`);
+      return;
+    }
+    for (const row of groupRows) {
+      const rmObj = rooms.find((r) => r.id === row.roomId || r.roomNumber === row.roomNumber);
+      if (rmObj) {
+        const occ = getRoomOccupancy(rmObj);
+        if (occ.isFull) {
+          alert(`Cannot check in: Room ${rmObj.roomNumber} is FULL (${occ.reason}).`);
+          return;
+        }
+      }
+    }
+    setIsSubmitting(true);
+    pmsStore.updateReservation(reservation.id, {
+      allocatedRooms: groupRows,
+      roomId: groupRows[0]?.roomId || '',
+      roomNumber: groupRows[0]?.roomNumber || ''
+    });
+    if (onConfirmCheckIn) {
+      onConfirmCheckIn(reservation.id || reservation.bookingReference, groupRows[0]?.roomId || reservation.roomId);
+    }
+    setTimeout(() => {
+      setIsSubmitting(false);
+      onClose();
+    }, 150);
+  };
+
+  const inBadge = formatDayBadge(reservation.checkInDate);
+  const outBadge = formatDayBadge(reservation.checkOutDate);
+  const assignedGroupCount = groupRows.filter((r) => r.roomId || r.roomNumber).length;
+  const totalGroupAdults = groupRows.reduce((s, r) => s + (Number(r.adults) || 1), 0) || adults;
+
+  const groupModalElement = isGroupBooking ? (
+    <div className="modal-overlay" onClick={onClose}>
+      <div
+        className="modal-content"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          maxWidth: '780px',
+          width: '95%',
+          maxHeight: '90vh',
+          borderRadius: '16px',
+          padding: '0',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          background: '#ffffff',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+        }}
+      >
+        {/* Clean White Header */}
+        <div style={{
+          padding: '1.15rem 1.5rem',
+          borderBottom: '1px solid #f1f5f9',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+            <div style={{
+              width: '38px',
+              height: '38px',
+              borderRadius: '10px',
+              background: '#eff6ff',
+              color: '#2563eb',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}>
+              <BedDouble size={19} />
+            </div>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#0f172a' }}>
+                Guest Check-In Details
+              </h3>
+              <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: '#64748b' }}>
+                Assign rooms and check in the reservation.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#64748b',
+              cursor: 'pointer',
+              padding: '6px',
+              borderRadius: '8px',
+              display: 'flex',
+              alignItems: 'center'
+            }}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Body: Left Date Card + Right Guest & Room Rows */}
+        <div style={{
+          padding: '1.25rem 1.5rem',
+          display: 'grid',
+          gridTemplateColumns: '160px 1fr',
+          gap: '1.25rem',
+          overflowY: 'auto'
+        }}>
+          {/* Left Check-in / Check-out Card */}
+          <div style={{
+            background: '#f8fafc',
+            border: '1px solid #e2e8f0',
+            borderRadius: '12px',
+            padding: '1rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '1.15rem',
+            height: 'fit-content'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+              <div style={{
+                width: '34px',
+                height: '34px',
+                borderRadius: '8px',
+                background: '#ffffff',
+                border: '1px solid #e2e8f0',
+                color: '#2563eb',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}>
+                <Calendar size={16} />
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Check-in</div>
+                <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>
+                  {inBadge.day} <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>{inBadge.mon}</span>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+              <div style={{
+                width: '34px',
+                height: '34px',
+                borderRadius: '8px',
+                background: '#ffffff',
+                border: '1px solid #e2e8f0',
+                color: '#2563eb',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}>
+                <Calendar size={16} />
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Check-out</div>
+                <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>
+                  {outBadge.day} <span style={{ fontSize: '0.76rem', fontWeight: 600 }}>{outBadge.mon}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Guest Summary & Room Assignment Rows */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.85rem' }}>
+              <div style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '10px',
+                background: '#eff6ff',
+                color: '#2563eb',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}>
+                <User size={18} />
+              </div>
+              <div>
+                <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#0f172a' }}>{guestName}</div>
+                <div style={{ fontSize: '0.82rem', fontWeight: 600, color: '#2563eb', marginTop: '1px' }}>
+                  {reservation.bookingReference || reservation.id}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+                  <span style={{
+                    background: '#f1f5f9',
+                    color: '#475569',
+                    fontSize: '0.74rem',
+                    fontWeight: 600,
+                    padding: '3px 10px',
+                    borderRadius: '9999px'
+                  }}>
+                    {nights} {nights === 1 ? 'Night' : 'Nights'}
+                  </span>
+                  <span style={{
+                    background: '#f1f5f9',
+                    color: '#475569',
+                    fontSize: '0.74rem',
+                    fontWeight: 600,
+                    padding: '3px 10px',
+                    borderRadius: '9999px'
+                  }}>
+                    {assignedGroupCount}/{groupRows.length} rooms assigned
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Scrollable Room Rows */}
+            <div style={{
+              border: '1px solid #f1f5f9',
+              borderRadius: '12px',
+              padding: '0.85rem 1rem',
+              maxHeight: '260px',
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '0.85rem',
+              background: '#ffffff'
+            }}>
+              {groupRows.map((row, idx) => {
+                const otherChosenIds = new Set(
+                  groupRows
+                    .filter((_, rIdx) => rIdx !== idx)
+                    .map((r) => r.roomId || r.roomNumber)
+                    .filter(Boolean)
+                );
+                const matchingTypeRooms = rooms.filter((rm) => {
+                  if (row.roomTypeId) {
+                    if (rm.roomTypeId === row.roomTypeId) return true;
+                    if (row.roomTypeId === 'rt_standard' && rm.roomTypeId === 'rt_normal') return true;
+                    if (row.roomTypeId === 'rt_normal' && rm.roomTypeId === 'rt_standard') return true;
+                    return false;
+                  }
+                  return true;
+                });
+                const isAssigned = Boolean(row.roomId || row.roomNumber);
+
+                return (
+                  <div
+                    key={`grp-ci-row-${idx}`}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '28px 1fr 1fr 92px',
+                      alignItems: 'end',
+                      gap: '0.65rem'
+                    }}
+                  >
+                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#64748b', paddingBottom: '9px' }}>
+                      #{idx + 1}
+                    </span>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                        Room Type
+                      </label>
+                      <div style={{
+                        height: '36px',
+                        padding: '0 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #e2e8f0',
+                        background: '#f8fafc',
+                        color: '#64748b',
+                        fontSize: '0.82rem',
+                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        overflow: 'hidden',
+                        whiteSpace: 'nowrap',
+                        textOverflow: 'ellipsis'
+                      }}>
+                        <BedDouble size={14} color="#94a3b8" style={{ flexShrink: 0 }} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.roomTypeName}</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.74rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
+                        Room Assignment
+                      </label>
+                      <select
+                        value={row.roomId || row.roomNumber || ''}
+                        onChange={(e) => handleGroupRoomChange(idx, e.target.value)}
+                        style={{
+                          width: '100%',
+                          height: '36px',
+                          padding: '0 8px',
+                          borderRadius: '8px',
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          color: '#0f172a',
+                          fontSize: '0.84rem',
+                          fontWeight: 600,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <option value="">Select room</option>
+                        {matchingTypeRooms.map((rm) => {
+                          const occ = getRoomOccupancy(rm);
+                          const takenInGroup = otherChosenIds.has(rm.id) || otherChosenIds.has(rm.roomNumber);
+                          return (
+                            <option
+                              key={rm.id}
+                              value={rm.id}
+                              disabled={occ.isFull || takenInGroup}
+                            >
+                              {rm.roomNumber}{occ.isFull ? ' (Full)' : takenInGroup ? ' (Selected)' : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    {isAssigned ? (
+                      <button
+                        type="button"
+                        onClick={() => handleGroupRoomChange(idx, '')}
+                        style={{
+                          height: '36px',
+                          borderRadius: '8px',
+                          border: '1px solid #fecaca',
+                          background: '#ffffff',
+                          color: '#dc2626',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Unassign
+                      </button>
+                    ) : (
+                      <span style={{
+                        height: '36px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '0.75rem',
+                        color: '#94a3b8',
+                        fontWeight: 600
+                      }}>
+                        Unassigned
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div style={{
+          padding: '0.95rem 1.5rem',
+          borderTop: '1px solid #f1f5f9',
+          background: '#f8fafc',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '1rem'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+              <div style={{
+                width: '32px',
+                height: '32px',
+                borderRadius: '8px',
+                background: '#eff6ff',
+                color: '#2563eb',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}>
+                <User size={15} />
+              </div>
+              <div>
+                <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Guests</div>
+                <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#0f172a' }}>
+                  {totalGroupAdults} {totalGroupAdults === 1 ? 'Adult' : 'Adults'}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+              <div style={{
+                width: '32px',
+                height: '32px',
+                borderRadius: '8px',
+                background: '#eff6ff',
+                color: '#2563eb',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}>
+                <BedDouble size={15} />
+              </div>
+              <div>
+                <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Rooms</div>
+                <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#0f172a' }}>
+                  {groupRows.length}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+            <button
+              type="button"
+              onClick={onClose}
+              style={{
+                padding: '0.55rem 1.15rem',
+                borderRadius: '8px',
+                border: '1px solid #cbd5e1',
+                background: '#ffffff',
+                color: '#334155',
+                fontSize: '0.86rem',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              onClick={handleGroupCheckInAll}
+              disabled={isSubmitting || assignedGroupCount < groupRows.length}
+              style={{
+                padding: '0.55rem 1.25rem',
+                borderRadius: '8px',
+                border: 'none',
+                background: assignedGroupCount < groupRows.length ? '#94a3b8' : '#2563eb',
+                color: '#ffffff',
+                fontSize: '0.86rem',
+                fontWeight: 700,
+                cursor: assignedGroupCount < groupRows.length ? 'not-allowed' : 'pointer'
+              }}
+            >
+              {isSubmitting ? 'Checking In...' : 'Check In'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  if (isGroupBooking) {
+    return typeof document !== 'undefined'
+      ? ReactDOM.createPortal(groupModalElement, document.body)
+      : groupModalElement;
+  }
 
   const modalElement = (
     <div className="modal-overlay" onClick={onClose}>

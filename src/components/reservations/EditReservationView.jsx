@@ -893,8 +893,137 @@ export default function EditReservationView({
 
   const roomName = assignedRoomTypeObj?.name || currentRes.roomTypeName || (assignedRoomObj ? 'Normal' : 'Normal');
 
-  // Dynamic Room Charges matching folio transactions or calculated nightly stay
-  const roomChargesList = useMemo(() => {
+  // Multi-room list (checks allocatedRooms or configuredRooms; falls back to single room)
+  const allocatedRoomsList = useMemo(() => {
+    const rawList = (Array.isArray(currentRes.allocatedRooms) && currentRes.allocatedRooms.length > 0)
+      ? currentRes.allocatedRooms
+      : (Array.isArray(currentRes.configuredRooms) && currentRes.configuredRooms.length > 0 ? currentRes.configuredRooms : null);
+
+    if (rawList) {
+      return rawList.map((ar, i) => ({
+        roomId: ar.roomId || (i === 0 ? currentRes.roomId : ''),
+        roomNumber: ar.roomNumber || (ar.roomId ? String(ar.roomId).replace(/^rm_/, '') : (i === 0 ? roomNum : '')),
+        roomTypeName: ar.roomTypeName || roomName,
+        ratePlanName: ar.ratePlanName || ar.ratePlanCode || currentRes.ratePlanName || currentRes.ratePlan || currentRes.ratePlanCode || 'Starting',
+        adults: Number(ar.adults) || 1,
+        children: Number(ar.children) || 0,
+        rate: Number(ar.rate) || Number(currentRes.baseRatePerNight ?? currentRes.rate ?? currentRes.ratePerNight ?? 2500),
+        isTaxInclusive: typeof ar.isTaxInclusive === 'boolean' ? ar.isTaxInclusive : currentRes.isTaxInclusive
+      }));
+    }
+    return [{
+      roomId: currentRes.roomId || '',
+      roomNumber: currentRes.roomNumber || roomNum,
+      roomTypeName: roomName,
+      ratePlanName: currentRes.ratePlanName || currentRes.ratePlan || currentRes.ratePlanCode || 'Starting',
+      adults: Number(currentRes.adults) || 1,
+      children: Number(currentRes.children) || 0,
+      rate: Number(currentRes.baseRatePerNight ?? currentRes.rate ?? currentRes.ratePerNight ?? 2500),
+      isTaxInclusive: currentRes.isTaxInclusive
+    }];
+  }, [currentRes, roomNum, roomName]);
+
+  const [selectedChargesScope, setSelectedChargesScope] = useState(() =>
+    ((currentRes.allocatedRooms?.length || currentRes.configuredRooms?.length || 1) > 1) ? 'group' : 'room_0'
+  );
+  const [selectedFolioScope, setSelectedFolioScope] = useState(() =>
+    ((currentRes.allocatedRooms?.length || currentRes.configuredRooms?.length || 1) > 1) ? 'all' : 'room_0'
+  );
+  const [expandedGuestRooms, setExpandedGuestRooms] = useState(() => ({ 0: true, 1: true, 2: true, 3: true }));
+  const [activeGuestRoomIdx, setActiveGuestRoomIdx] = useState(0);
+
+  useEffect(() => {
+    const isMulti = allocatedRoomsList.length > 1;
+    setSelectedChargesScope(isMulti ? 'group' : 'room_0');
+    setSelectedFolioScope(isMulti ? 'all' : 'room_0');
+    setActiveGuestRoomIdx(0);
+    const nextExp = {};
+    allocatedRoomsList.forEach((_, idx) => { nextExp[idx] = true; });
+    setExpandedGuestRooms(nextExp);
+  }, [currentRes.id, allocatedRoomsList.length]);
+
+  const activeFolioRoom = useMemo(() => {
+    if (!selectedFolioScope.startsWith('room_')) return null;
+    const idx = parseInt(selectedFolioScope.replace('room_', ''), 10);
+    return Number.isNaN(idx) ? null : (allocatedRoomsList[idx] || null);
+  }, [selectedFolioScope, allocatedRoomsList]);
+
+  const displayedFolioTransactions = useMemo(() => {
+    if (allocatedRoomsList.length <= 1 || selectedFolioScope === 'all' || !activeFolioRoom) {
+      return folioTransactions;
+    }
+    const targetNum = String(activeFolioRoom.roomNumber || '').trim();
+    const targetId = String(activeFolioRoom.roomId || '').trim();
+    return folioTransactions.filter((tx) => {
+      if (tx.roomNumber && targetNum && String(tx.roomNumber).trim() === targetNum) return true;
+      if (tx.roomId && targetId && String(tx.roomId).trim() === targetId) return true;
+      if (tx.desc && targetNum && tx.desc.includes(`Room ${targetNum}`)) return true;
+      return false;
+    });
+  }, [folioTransactions, allocatedRoomsList.length, selectedFolioScope, activeFolioRoom]);
+
+  const folioTabTotals = useMemo(() => {
+    if (allocatedRoomsList.length <= 1 || selectedFolioScope === 'all' || !activeFolioRoom) {
+      return {
+        charges: totalCharges,
+        paid: totalPaid,
+        outstanding
+      };
+    }
+    let chg = 0;
+    let pd = 0;
+    displayedFolioTransactions.forEach((tx) => {
+      if (tx.isVoided) return;
+      const isCred = tx.type === 'PAYMENT' || tx.direction === 'CREDIT' || tx.direction === 'Credit' || Number(tx.amount) < 0;
+      if (isCred) {
+        pd += Math.abs(Number(tx.amount) || 0);
+      } else {
+        chg += (Number(tx.amount) || 0) + (Number(tx.tax) || 0);
+      }
+    });
+    const out = Math.max(0, chg - pd);
+    return {
+      charges: chg.toFixed(2),
+      paid: pd.toFixed(2),
+      outstanding: out.toFixed(2)
+    };
+  }, [allocatedRoomsList.length, selectedFolioScope, activeFolioRoom, displayedFolioTransactions, totalCharges, totalPaid, outstanding]);
+
+  // Dynamic Room Charges matching folio transactions or calculated nightly stay (multi-room aware)
+  const allRoomChargesList = useMemo(() => {
+    const nights = Math.max(1, Number(currentRes.nights) || 1);
+    const startDt = new Date(currentRes.checkInDate || Date.now());
+
+    if (allocatedRoomsList.length > 1) {
+      const list = [];
+      allocatedRoomsList.forEach((rmItem, rmIdx) => {
+        const taxCalc = calculateRoomTax(rmItem.rate, 1, {
+          isComplimentary: currentRes.isComplimentary,
+          isTaxExempt: currentRes.isTaxExempt,
+          isTaxInclusive: rmItem.isTaxInclusive
+        });
+        const dailyBase = Number(taxCalc.taxableAmount) || 0;
+        const dailyTax = Number(taxCalc.totalTax) || 0;
+
+        for (let i = 0; i < nights; i++) {
+          const d = new Date(startDt);
+          d.setDate(d.getDate() + i);
+          const iso = !isNaN(d.getTime()) ? d.toISOString().split('T')[0] : '';
+          list.push({
+            roomIdx: rmIdx,
+            stay: formatSlashedDate(iso || currentRes.checkInDate),
+            room: rmItem.roomNumber || 'Unassigned',
+            ratePlan: rmItem.ratePlanName,
+            pax: `${rmItem.adults}/${rmItem.children}`,
+            charge: dailyBase.toFixed(2),
+            tax: dailyTax.toFixed(2),
+            netAmount: (dailyBase + dailyTax).toFixed(2)
+          });
+        }
+      });
+      return list;
+    }
+
     const roomChargeTxs = (currentFolio?.transactions || []).filter(tx => tx.type === 'ROOM_CHARGE');
 
     if (roomChargeTxs.length > 0) {
@@ -903,6 +1032,7 @@ export default function EditReservationView({
         const chargeVal = Number(tx.amount) || 0;
         const taxVal = Number(tx.tax) || 0;
         return {
+          roomIdx: 0,
           stay: dmy,
           room: currentRes.roomNumber || roomNum,
           ratePlan: currentRes.ratePlanName || currentRes.ratePlan || currentRes.ratePlanCode || 'Starting',
@@ -915,8 +1045,6 @@ export default function EditReservationView({
     }
 
     // Dynamic nightly stay calculation using tax engine
-    const nights = Math.max(1, Number(currentRes.nights) || 1);
-    const startDt = new Date(currentRes.checkInDate || Date.now());
     const dailyRate = Number(currentRes.baseRatePerNight ?? currentRes.rate ?? currentRes.ratePerNight ?? 2500);
     const taxCalc = calculateRoomTax(dailyRate, 1, {
       isComplimentary: currentRes.isComplimentary,
@@ -932,6 +1060,7 @@ export default function EditReservationView({
       d.setDate(d.getDate() + i);
       const iso = !isNaN(d.getTime()) ? d.toISOString().split('T')[0] : '';
       list.push({
+        roomIdx: 0,
         stay: formatSlashedDate(iso || currentRes.checkInDate),
         room: currentRes.roomNumber || roomNum,
         ratePlan: currentRes.ratePlanName || currentRes.ratePlan || currentRes.ratePlanCode || 'Starting',
@@ -942,15 +1071,22 @@ export default function EditReservationView({
       });
     }
     return list;
-  }, [currentRes, currentFolio, roomNum]);
+  }, [currentRes, currentFolio, roomNum, allocatedRoomsList]);
+
+  const roomChargesList = useMemo(() => {
+    if (allocatedRoomsList.length <= 1 || selectedChargesScope === 'group') {
+      return allRoomChargesList;
+    }
+    return allRoomChargesList.filter((rc) => `room_${rc.roomIdx}` === selectedChargesScope);
+  }, [allRoomChargesList, allocatedRoomsList.length, selectedChargesScope]);
 
   const roomChargesSubtotal = useMemo(() => {
-    return roomChargesList.reduce((acc, rc) => acc + (Number(rc.charge) || 0), 0).toFixed(2);
-  }, [roomChargesList]);
+    return allRoomChargesList.reduce((acc, rc) => acc + (Number(rc.charge) || 0), 0).toFixed(2);
+  }, [allRoomChargesList]);
 
   const roomChargesNetTotal = useMemo(() => {
-    return roomChargesList.reduce((acc, rc) => acc + (Number(rc.netAmount) || 0), 0).toFixed(2);
-  }, [roomChargesList]);
+    return allRoomChargesList.reduce((acc, rc) => acc + (Number(rc.netAmount) || 0), 0).toFixed(2);
+  }, [allRoomChargesList]);
 
   const [liveAuditTrail, setLiveAuditTrail] = useState(() => pmsStore.getState().auditTrail || []);
 
@@ -2009,50 +2145,67 @@ export default function EditReservationView({
               </div>
 
               <div className="edit-res-sidebar-nav-card">
-                <div
-                  className="edit-res-room-header-row"
-                  onClick={() => setIsRoomAccordionOpen(!isRoomAccordionOpen)}
-                >
-                  <div className="edit-res-room-header-left">
-                    <Crown size={14} />
-                    <span>{roomName} — {roomNum}</span>
-                  </div>
-                  {isRoomAccordionOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </div>
-
-                {isRoomAccordionOpen && (
-                  <>
-                    <div
-                      className={`edit-res-sidebar-item ${(!showGuestList && !isAddingSharer && editingSharerIndex === null) ? 'active' : ''}`}
-                      onClick={() => {
-                        setShowGuestList(false);
-                        setIsAddingSharer(false);
-                        setEditingSharerIndex(null);
-                      }}
-                      style={{ cursor: 'pointer' }}
-                    >
-                      <span>{guestForm.title} {guestForm.firstName} {guestForm.lastName}</span>
-                      <ChevronRight size={13} color={(!showGuestList && !isAddingSharer && editingSharerIndex === null) ? "#2563eb" : "#94a3b8"} />
-                    </div>
-                    {additionalGuests.map((ag, idx) => {
-                      const displayName = ag.name
-                        ? (ag.title && !ag.name.startsWith(ag.title) ? `${ag.title} ${ag.name}` : ag.name)
-                        : (ag.firstName ? `${ag.title ? ag.title + ' ' : ''}${ag.firstName} ${ag.lastName || ''}`.trim() : `Guest ${idx + 2}`);
-                      const isSharerActive = !showGuestList && editingSharerIndex === idx;
-                      return (
-                        <div
-                          key={ag.id || idx}
-                          className={`edit-res-sidebar-item ${isSharerActive ? 'active' : ''}`}
-                          onClick={() => handleSelectSharerToEdit(idx)}
-                          style={{ cursor: 'pointer' }}
-                        >
-                          <span>{displayName}</span>
-                          <ChevronRight size={13} color={isSharerActive ? "#2563eb" : "#94a3b8"} />
+                {allocatedRoomsList.map((rmItem, rmIdx) => {
+                  const isExpanded = Boolean(expandedGuestRooms[rmIdx]);
+                  const isRoomActive = activeGuestRoomIdx === rmIdx;
+                  return (
+                    <React.Fragment key={`guest-rm-${rmIdx}`}>
+                      <div
+                        className="edit-res-room-header-row"
+                        style={{
+                          borderTop: rmIdx > 0 ? '1px solid #f1f5f9' : undefined,
+                          background: isRoomActive ? '#eff6ff' : 'transparent',
+                          color: isRoomActive ? '#2563eb' : '#334155'
+                        }}
+                        onClick={() => {
+                          setActiveGuestRoomIdx(rmIdx);
+                          setExpandedGuestRooms((prev) => ({ ...prev, [rmIdx]: !prev[rmIdx] }));
+                        }}
+                      >
+                        <div className="edit-res-room-header-left">
+                          <Crown size={14} color={isRoomActive ? '#2563eb' : '#475569'} />
+                          <span>{rmItem.roomTypeName} — {rmItem.roomNumber || 'Unassigned'}</span>
                         </div>
-                      );
-                    })}
-                  </>
-                )}
+                        {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                      </div>
+
+                      {isExpanded && (
+                        <>
+                          <div
+                            className={`edit-res-sidebar-item ${(!showGuestList && !isAddingSharer && editingSharerIndex === null && isRoomActive) ? 'active' : ''}`}
+                            onClick={() => {
+                              setActiveGuestRoomIdx(rmIdx);
+                              setShowGuestList(false);
+                              setIsAddingSharer(false);
+                              setEditingSharerIndex(null);
+                            }}
+                            style={{ cursor: 'pointer' }}
+                          >
+                            <span>{guestForm.title} {guestForm.firstName} {guestForm.lastName}</span>
+                            <ChevronRight size={13} color={(!showGuestList && !isAddingSharer && editingSharerIndex === null && isRoomActive) ? "#2563eb" : "#94a3b8"} />
+                          </div>
+                          {rmIdx === 0 && additionalGuests.map((ag, idx) => {
+                            const displayName = ag.name
+                              ? (ag.title && !ag.name.startsWith(ag.title) ? `${ag.title} ${ag.name}` : ag.name)
+                              : (ag.firstName ? `${ag.title ? ag.title + ' ' : ''}${ag.firstName} ${ag.lastName || ''}`.trim() : `Guest ${idx + 2}`);
+                            const isSharerActive = !showGuestList && editingSharerIndex === idx;
+                            return (
+                              <div
+                                key={ag.id || idx}
+                                className={`edit-res-sidebar-item ${isSharerActive ? 'active' : ''}`}
+                                onClick={() => handleSelectSharerToEdit(idx)}
+                                style={{ cursor: 'pointer' }}
+                              >
+                                <span>{displayName}</span>
+                                <ChevronRight size={13} color={isSharerActive ? "#2563eb" : "#94a3b8"} />
+                              </div>
+                            );
+                          })}
+                        </>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </div>
             </>
           )}
@@ -2064,13 +2217,19 @@ export default function EditReservationView({
               </div>
 
               <div className="edit-res-sidebar-nav-card">
-                <div className="edit-res-room-header-row">
-                  <div className="edit-res-room-header-left">
-                    <Crown size={14} />
-                    <span>{roomName} — {roomNum}</span>
+                {allocatedRoomsList.map((rmItem, rmIdx) => (
+                  <div
+                    key={`bk-rm-${rmIdx}`}
+                    className="edit-res-room-header-row"
+                    style={rmIdx > 0 ? { borderTop: '1px solid #f1f5f9' } : undefined}
+                  >
+                    <div className="edit-res-room-header-left">
+                      {rmIdx === 0 ? <Crown size={14} /> : <FileText size={14} />}
+                      <span>{rmItem.roomTypeName} — {rmItem.roomNumber || 'Unassigned'}</span>
+                    </div>
+                    <ChevronUp size={14} />
                   </div>
-                  <ChevronUp size={14} />
-                </div>
+                ))}
 
                 <div className="edit-res-sidebar-item active">
                   <span>{guestForm.title} {guestForm.firstName} {guestForm.lastName}</span>
@@ -2092,28 +2251,47 @@ export default function EditReservationView({
               </div>
 
               <div className="edit-res-sidebar-nav-card">
-                <div className="edit-res-room-header-row">
-                  <div className="edit-res-room-header-left">
-                    <Crown size={14} />
-                    <span>{roomName} — {roomNum}</span>
+                {allocatedRoomsList.length > 1 && (
+                  <div
+                    className={`edit-res-sidebar-item ${selectedFolioScope === 'all' ? 'active' : ''}`}
+                    onClick={() => setSelectedFolioScope('all')}
+                    style={{ cursor: 'pointer' }}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      <span style={{ fontWeight: 700, fontSize: '0.78rem' }}>
+                        All Rooms ({currentFolio?.folioNumber || `FOL_${currentRes?.id ? currentRes.id.replace('res_', '') : '1'}`})
+                      </span>
+                      <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                        {guestForm.firstName} {guestForm.lastName}
+                      </span>
+                    </div>
+                    <ChevronRight size={13} color={selectedFolioScope === 'all' ? '#2563eb' : '#94a3b8'} />
                   </div>
-                  <ChevronUp size={14} />
-                </div>
+                )}
 
-                <div className="edit-res-sidebar-item active">
-                  <div style={{ display: 'flex', flexDirection: 'column' }}>
-                    <span style={{ fontWeight: 700, fontSize: '0.78rem' }}>
-                      {currentFolio?.folioNumber ||
-                        (currentRes?.folioId
-                          ? String(currentRes.folioId).toUpperCase()
-                          : `FOL_${currentRes?.id ? currentRes.id.replace('res_', '') : '1'}`)}
-                    </span>
-                    <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
-                      {guestForm.firstName} {guestForm.lastName}
-                    </span>
-                  </div>
-                  <ChevronRight size={13} color="#2563eb" />
-                </div>
+                {allocatedRoomsList.map((rmItem, rmIdx) => {
+                  const scopeKey = `room_${rmIdx}`;
+                  const isActive = allocatedRoomsList.length === 1 || selectedFolioScope === scopeKey;
+                  return (
+                    <div
+                      key={`fol-rm-${rmIdx}`}
+                      className={`edit-res-sidebar-item ${isActive ? 'active' : ''}`}
+                      onClick={() => setSelectedFolioScope(scopeKey)}
+                      style={{ cursor: 'pointer', borderTop: (rmIdx > 0 || allocatedRoomsList.length > 1) ? '1px solid #f1f5f9' : undefined }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700, fontSize: '0.78rem' }}>
+                          {rmIdx === 0 ? <Crown size={13} /> : <FileText size={13} />}
+                          <span>{rmItem.roomTypeName} — {rmItem.roomNumber || 'Unassigned'}</span>
+                        </div>
+                        <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                          {currentFolio?.folioNumber || `FOL_${currentRes?.id ? currentRes.id.replace('res_', '') : '1'}`} • {guestForm.firstName} {guestForm.lastName}
+                        </span>
+                      </div>
+                      <ChevronRight size={13} color={isActive ? '#2563eb' : '#94a3b8'} />
+                    </div>
+                  );
+                })}
               </div>
             </>
           )}
@@ -2125,17 +2303,32 @@ export default function EditReservationView({
               </div>
 
               <div className="edit-res-sidebar-nav-card">
-                <div className="edit-res-sidebar-item">
+                <div
+                  className={`edit-res-sidebar-item ${selectedChargesScope === 'group' ? 'active' : ''}`}
+                  onClick={() => setSelectedChargesScope('group')}
+                  style={{ cursor: 'pointer' }}
+                >
                   <span>Group Info</span>
-                  <ChevronRight size={13} color="#94a3b8" />
+                  <ChevronRight size={13} color={selectedChargesScope === 'group' ? '#2563eb' : '#94a3b8'} />
                 </div>
-                <div className="edit-res-sidebar-item active">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <Crown size={13} />
-                    <span>{roomNum} - {roomName}</span>
-                  </div>
-                  <ChevronRight size={13} color="#2563eb" />
-                </div>
+                {allocatedRoomsList.map((rmItem, rmIdx) => {
+                  const scopeKey = `room_${rmIdx}`;
+                  const isActive = selectedChargesScope === scopeKey;
+                  return (
+                    <div
+                      key={scopeKey}
+                      className={`edit-res-sidebar-item ${isActive ? 'active' : ''}`}
+                      onClick={() => setSelectedChargesScope(scopeKey)}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        {rmIdx === 0 ? <Crown size={13} /> : <FileText size={13} />}
+                        <span>{rmItem.roomNumber || 'Unassigned'} - {rmItem.roomTypeName}</span>
+                      </div>
+                      <ChevronRight size={13} color={isActive ? '#2563eb' : '#94a3b8'} />
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="edit-res-sidebar-totals-box">
@@ -3459,19 +3652,19 @@ export default function EditReservationView({
                   <div>
                     <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block' }}>Charges</span>
                     <span style={{ fontSize: '1.05rem', fontWeight: 700, color: '#2563eb' }}>
-                      {Number(totalCharges).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {Number(folioTabTotals.charges).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
                   <div>
                     <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block' }}>Paid</span>
                     <span style={{ fontSize: '1.05rem', fontWeight: 700, color: '#16a34a' }}>
-                      {Number(totalPaid).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {Number(folioTabTotals.paid).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
                   <div>
                     <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'block' }}>Outstanding</span>
-                    <span style={{ fontSize: '1.05rem', fontWeight: 700, color: Number(outstanding) > 0 ? '#dc2626' : '#16a34a' }}>
-                      {Number(outstanding || totalPaid).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    <span style={{ fontSize: '1.05rem', fontWeight: 700, color: Number(folioTabTotals.outstanding) > 0 ? '#dc2626' : '#16a34a' }}>
+                      {Number(folioTabTotals.outstanding).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
                 </div>
@@ -3491,7 +3684,13 @@ export default function EditReservationView({
                       </button>
 
                       {/* Step 3.3: Add Payment */}
-                      <button className="btn-folio-outline" onClick={() => setShowAddPaymentModal(true)}>
+                      <button
+                        className="btn-folio-outline"
+                        disabled={Number(outstanding) <= 0}
+                        style={Number(outstanding) <= 0 ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+                        title={Number(outstanding) <= 0 ? 'Folio is settled (₹0.00 outstanding)' : 'Record a payment'}
+                        onClick={() => setShowAddPaymentModal(true)}
+                      >
                         <CreditCard size={14} />
                         <span>Add Payment</span>
                       </button>
@@ -3499,6 +3698,9 @@ export default function EditReservationView({
                       {/* Settle Folio Quick Action */}
                       <button
                         className="btn-folio-outline"
+                        disabled={Number(outstanding) <= 0}
+                        style={Number(outstanding) <= 0 ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+                        title={Number(outstanding) <= 0 ? 'Folio is already settled' : 'Settle outstanding balance'}
                         onClick={() => setShowSettleFolioModal(true)}
                       >
                         <CheckCircle2 size={14} />
@@ -3525,14 +3727,14 @@ export default function EditReservationView({
                     </tr>
                   </thead>
                   <tbody>
-                    {folioTransactions.length === 0 ? (
+                    {displayedFolioTransactions.length === 0 ? (
                       <tr>
                         <td colSpan={8} style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
                           No transactions posted on this folio yet. Use "Add Charge" above.
                         </td>
                       </tr>
                     ) : (
-                      folioTransactions.map((tx) => {
+                      displayedFolioTransactions.map((tx) => {
                         const isCreditTx =
                           String(tx.direction || '').toUpperCase() === 'CREDIT' ||
                           tx.type === 'PAYMENT' ||
@@ -4075,6 +4277,7 @@ export default function EditReservationView({
           isOpen={showAddChargeModal}
           reservation={currentRes}
           folio={currentFolio}
+          defaultRoomNumber={activeFolioRoom?.roomNumber || ''}
           onClose={() => setShowAddChargeModal(false)}
           onConfirmCharge={(chargeData) => {
             const payload = {
@@ -4084,7 +4287,9 @@ export default function EditReservationView({
               reference: chargeData.receiptNumber || chargeData.reference,
               amount: chargeData.amount,
               description: chargeData.description,
-              taxPricingMode: chargeData.taxPricingMode
+              taxPricingMode: chargeData.taxPricingMode,
+              roomNumber: chargeData.roomNumber || activeFolioRoom?.roomNumber || currentRes.roomNumber,
+              roomId: chargeData.roomId || activeFolioRoom?.roomId || currentRes.roomId
             };
             if (onAddFolioCharge) {
               onAddFolioCharge(currentRes.id, payload);

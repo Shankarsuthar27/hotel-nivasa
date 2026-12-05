@@ -2737,7 +2737,8 @@ class PMSStore {
       actualCheckInTime: bookingData.actualCheckInTime || (bookingData.status === 'in_house' ? effectiveCheckInTime : undefined),
       arrivalTime: effectiveCheckInTime,
       checkOutTime: bookingData.checkOutTime || '11:00',
-      roomsCount: bookingData.roomsCount || (bookingData.configuredRooms ? bookingData.configuredRooms.length : 1),
+      roomsCount: bookingData.roomsCount || (bookingData.allocatedRooms ? bookingData.allocatedRooms.length : (bookingData.configuredRooms ? bookingData.configuredRooms.length : 1)),
+      allocatedRooms: Array.isArray(bookingData.allocatedRooms) ? bookingData.allocatedRooms : [],
       nights: Number(bookingData.nights) || 1,
       adults: Number(bookingData.adults) || 1,
       children: Number(bookingData.children) || 0,
@@ -2772,26 +2773,58 @@ class PMSStore {
     // Initialize Folio with transactions
     const transactions = [];
 
-    // Debit for room tariff per night
+    // Debit for room tariff per night (separate per allocated room if multi-room)
     const startDate = new Date(checkInIso);
-    for (let i = 0; i < newRes.nights; i++) {
-      const d = new Date(startDate);
-      d.setDate(d.getDate() + i);
-      const iso = d.toISOString().split('T')[0];
-      const dailyBase = Math.round((totalRoomCharges / newRes.nights) * 100) / 100;
-      const dailyTax = Math.round((taxAmount / newRes.nights) * 100) / 100;
-      transactions.push({
-        id: `tx_${Date.now()}_${i}`,
-        date: iso,
-        type: 'ROOM_CHARGE',
-        desc: `Room Tariff - Room ${roomNumber}`,
-        amount: dailyBase,
-        tax: dailyTax,
-        taxRate: taxCalc.gstRate,
-        isTaxInclusive: Boolean(bookingData.isTaxInclusive),
-        direction: 'DEBIT'
+    const roomsToBill = Array.isArray(newRes.allocatedRooms) && newRes.allocatedRooms.length > 0
+      ? newRes.allocatedRooms
+      : [{
+          roomId: finalRoomId,
+          roomNumber,
+          roomTypeName: newRes.roomTypeName,
+          ratePlanName: newRes.ratePlanCode || 'Starting',
+          adults: newRes.adults,
+          children: newRes.children,
+          rate: Number(bookingData.baseRatePerNight) || (totalRoomCharges / Math.max(1, newRes.nights)),
+          isTaxInclusive: Boolean(bookingData.isTaxInclusive)
+        }];
+
+    roomsToBill.forEach((rmItem, rmIdx) => {
+      const rmNumLabel = rmItem.roomNumber || (rmItem.roomId ? String(rmItem.roomId).replace(/^rm_/, '') : '') || roomNumber || 'Unassigned';
+      const rmRate = Number(rmItem.rate) || 0;
+      const rmTaxCalc = calculateRoomTax(rmRate, 1, {
+        isComplimentary: Boolean(bookingData.isComplimentary),
+        isTaxExempt: Boolean(bookingData.isTaxExempt),
+        isTaxInclusive: typeof rmItem.isTaxInclusive === 'boolean' ? rmItem.isTaxInclusive : Boolean(bookingData.isTaxInclusive)
       });
-    }
+      const rmDailyBase = roomsToBill.length === 1
+        ? Math.round((totalRoomCharges / Math.max(1, newRes.nights)) * 100) / 100
+        : (Number(rmTaxCalc.taxableAmount) || rmRate);
+      const rmDailyTax = roomsToBill.length === 1
+        ? Math.round((taxAmount / Math.max(1, newRes.nights)) * 100) / 100
+        : (Number(rmTaxCalc.totalTax) || 0);
+
+      for (let i = 0; i < newRes.nights; i++) {
+        const d = new Date(startDate);
+        d.setDate(d.getDate() + i);
+        const iso = d.toISOString().split('T')[0];
+        transactions.push({
+          id: `tx_${Date.now()}_${rmIdx}_${i}`,
+          date: iso,
+          type: 'ROOM_CHARGE',
+          roomId: rmItem.roomId || '',
+          roomNumber: rmNumLabel,
+          roomTypeName: rmItem.roomTypeName || newRes.roomTypeName || '',
+          ratePlanName: rmItem.ratePlanName || rmItem.ratePlanCode || newRes.ratePlanCode || 'Starting',
+          pax: `${Number(rmItem.adults) || 1}/${Number(rmItem.children) || 0}`,
+          desc: `Room Tariff - Room ${rmNumLabel}`,
+          amount: rmDailyBase,
+          tax: rmDailyTax,
+          taxRate: rmTaxCalc.gstRate || taxCalc.gstRate,
+          isTaxInclusive: typeof rmItem.isTaxInclusive === 'boolean' ? rmItem.isTaxInclusive : Boolean(bookingData.isTaxInclusive),
+          direction: 'DEBIT'
+        });
+      }
+    });
 
     // Credit if advance was paid
     if (paidAmount > 0) {
@@ -2828,6 +2861,12 @@ class PMSStore {
     const allocatedRoomIds = new Set();
     if (newRes.roomId && newRes.roomId !== 'unassigned') allocatedRoomIds.add(newRes.roomId);
     if (roomNumber) allocatedRoomIds.add(roomNumber);
+    if (Array.isArray(bookingData.allocatedRooms)) {
+      bookingData.allocatedRooms.forEach(cr => {
+        if (cr.roomId && cr.roomId !== 'unassigned') allocatedRoomIds.add(cr.roomId);
+        if (cr.roomNumber) allocatedRoomIds.add(cr.roomNumber);
+      });
+    }
     if (Array.isArray(bookingData.configuredRooms)) {
       bookingData.configuredRooms.forEach(cr => {
         if (cr.roomId && cr.roomId !== 'unassigned') allocatedRoomIds.add(cr.roomId);
@@ -3591,22 +3630,37 @@ class PMSStore {
       this.syncDocToFirestore('folios', res.folioId, this.folios[res.folioId]);
     }
 
-    // 3. Update room operational status to occupied
-    if (targetRoomId) {
-      this.rooms = this.rooms.map(rm =>
-        (rm.id === targetRoomId || rm.roomNumber === roomNumber) ? {
-          ...rm,
-          operational: 'occupied',
-          currentReservationId: targetId,
-          currentGuestName: guestName,
-          status: rm.status === 'dirty' ? 'clean' : rm.status,
-          updatedAt: nowIso
-        } : rm
-      );
-      const updatedRoom = this.rooms.find(rm => rm.id === targetRoomId || rm.roomNumber === roomNumber);
-      if (updatedRoom) {
+    // 3. Update room operational status to occupied (all allocated rooms for group bookings)
+    const roomsToOccupy = new Set();
+    if (targetRoomId) roomsToOccupy.add(targetRoomId);
+    if (roomNumber) roomsToOccupy.add(roomNumber);
+    if (Array.isArray(res.allocatedRooms)) {
+      res.allocatedRooms.forEach((ar) => {
+        if (ar?.roomId) roomsToOccupy.add(ar.roomId);
+        if (ar?.roomNumber) roomsToOccupy.add(ar.roomNumber);
+      });
+    }
+
+    if (roomsToOccupy.size > 0) {
+      const occupiedRooms = [];
+      this.rooms = this.rooms.map(rm => {
+        if (roomsToOccupy.has(rm.id) || roomsToOccupy.has(rm.roomNumber)) {
+          const upRm = {
+            ...rm,
+            operational: 'occupied',
+            currentReservationId: targetId,
+            currentGuestName: guestName,
+            status: rm.status === 'dirty' ? 'clean' : rm.status,
+            updatedAt: nowIso
+          };
+          occupiedRooms.push(upRm);
+          return upRm;
+        }
+        return rm;
+      });
+      occupiedRooms.forEach((updatedRoom) => {
         this.syncDocToFirestore('rooms', updatedRoom.id, updatedRoom);
-      }
+      });
     }
 
     this.logAudit(
@@ -4277,7 +4331,7 @@ class PMSStore {
     return newTx;
   }
 
-  addFolioCharge(reservationId, { date, category, receiptNumber, reference, amount, description, taxPricingMode = 'exclusive' }) {
+  addFolioCharge(reservationId, { date, category, receiptNumber, reference, amount, description, taxPricingMode = 'exclusive', roomNumber, roomId }) {
     const res = this.reservations.find(r => r.id === reservationId);
     if (!res || !res.folioId) return null;
     const statusNorm = (res.status || '').toLowerCase().replace('-', '_').replace(' ', '_');
@@ -4332,6 +4386,8 @@ class PMSStore {
     const newTx = {
       id: `tx_chg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       date: effectiveDate,
+      roomNumber: roomNumber || res.roomNumber || '',
+      roomId: roomId || res.roomId || '',
       category: category || 'Service (General Guest Services)',
       type: 'EXTRA_SERVICE',
       desc: description || category || 'Incidental / Service Charge',

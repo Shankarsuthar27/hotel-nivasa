@@ -2,6 +2,7 @@ import React from 'react';
 import { X, Printer, Send, Building } from 'lucide-react';
 import { getAccurateArrivalTime, normalizeDateStr, formatTimeToHhMm } from '../../services/dateUtils';
 import { pmsStore } from '../../services/pmsStore';
+import { calculateRoomTax } from '../../services/taxEngine';
 import hotelNivasaLogo from '../../assets/hotel-nivasa-logo.png';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -138,6 +139,34 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
   const paidAmount = Number(reservation.paidAmount) || 0;
   const balanceDue = isCancelledStatus ? 0 : Math.max(0, Number(reservation.balanceDue ?? (totalAmount - paidAmount)) || 0);
 
+  const rawGroupRooms = (Array.isArray(reservation.allocatedRooms) && reservation.allocatedRooms.length > 0)
+    ? reservation.allocatedRooms
+    : (Array.isArray(reservation.configuredRooms) && reservation.configuredRooms.length > 0 ? reservation.configuredRooms : []);
+  const isGroupVoucher = rawGroupRooms.length > 1;
+  const voucherRoomsList = isGroupVoucher
+    ? rawGroupRooms.map((rm) => {
+        const rmNum = rm?.roomNumber || (rm?.roomId ? String(rm.roomId).replace(/^rm_/, '') : '');
+        const rmRate = isCancelledStatus ? 0 : (Number(rm?.rate) || Number(reservation.baseRatePerNight) || 0);
+        const rmCalc = isCancelledStatus
+          ? { taxableAmount: 0, totalTax: 0, grossTotal: 0 }
+          : calculateRoomTax(rmRate, nights, {
+              isComplimentary: Boolean(reservation.isComplimentary),
+              isTaxExempt: Boolean(reservation.isTaxExempt),
+              isTaxInclusive: typeof rm?.isTaxInclusive === 'boolean' ? rm.isTaxInclusive : Boolean(reservation.isTaxInclusive)
+            });
+        return {
+          roomNumber: rmNum,
+          roomTypeName: rm?.roomTypeName || reservation.roomTypeName || 'Room',
+          ratePlanCode: rm?.ratePlanCode || rm?.ratePlanName || reservation.ratePlanCode || '',
+          adults: Number(rm?.adults) || 1,
+          children: Number(rm?.children) || 0,
+          ratePerNight: isCancelledStatus ? 0 : Math.round(((rmCalc.taxableAmount || rmRate * nights) / Math.max(1, nights)) * 100) / 100,
+          taxTotal: Number(rmCalc.totalTax) || 0,
+          grossTotal: isCancelledStatus ? 0 : (Number(rmCalc.grossTotal) || rmRate * nights)
+        };
+      })
+    : null;
+
   const liveFolio = reservation.folioId ? (pmsStore.getState()?.folios?.[reservation.folioId] || null) : null;
   const paymentDetails = extractPaymentDetails(liveFolio?.transactions || [], reservation, paidAmount);
   const extraDebitCharges = isCancelledStatus
@@ -273,15 +302,31 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
 
             <div>
               <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#64748b', fontWeight: 700, marginBottom: '0.25rem' }}>
-                RESERVATION ALLOCATION
+                RESERVATION ALLOCATION{isGroupVoucher ? ` (${voucherRoomsList.length} ROOMS)` : ''}
               </div>
-              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0f172a' }}>
-                {reservation.roomNumber ? `Room ${reservation.roomNumber}` : 'Unassigned'}
-                {reservation.roomTypeName ? ` (${reservation.roomTypeName})` : ''}
-                {reservation.ratePlanCode ? ` • Plan: ${reservation.ratePlanCode}` : ''}
-              </div>
+              {isGroupVoucher ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                  {voucherRoomsList.map((vRm, vIdx) => (
+                    <div key={`v-alloc-${vIdx}`} style={{ fontSize: '0.84rem', fontWeight: 700, color: '#0f172a' }}>
+                      {vRm.roomNumber ? `Room ${vRm.roomNumber}` : 'Unassigned'}
+                      {vRm.roomTypeName ? ` (${vRm.roomTypeName})` : ''}
+                      {vRm.ratePlanCode ? ` • Plan: ${vRm.ratePlanCode}` : ''}
+                      <span style={{ fontWeight: 500, color: '#475569', fontSize: '0.78rem' }}>
+                        {' '}• {vRm.adults} {vRm.adults === 1 ? 'Adult' : 'Adults'}
+                        {vRm.children > 0 ? `, ${vRm.children} ${vRm.children === 1 ? 'Child' : 'Children'}` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: '#0f172a' }}>
+                  {reservation.roomNumber ? `Room ${reservation.roomNumber}` : 'Unassigned'}
+                  {reservation.roomTypeName ? ` (${reservation.roomTypeName})` : ''}
+                  {reservation.ratePlanCode ? ` • Plan: ${reservation.ratePlanCode}` : ''}
+                </div>
+              )}
               <div style={{ fontSize: '0.82rem', color: '#475569', marginTop: '0.15rem' }}>
-                Occupancy: {adults} {adults === 1 ? 'Adult' : 'Adults'}
+                Total Occupancy: {adults} {adults === 1 ? 'Adult' : 'Adults'}
                 {children > 0 ? `, ${children} ${children === 1 ? 'Child' : 'Children'}` : ''}
               </div>
               {(() => {
@@ -330,19 +375,38 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
               </tr>
             </thead>
             <tbody>
-              <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                <td style={{ padding: '0.75rem' }}>
-                  <strong>Room Accommodation (SAC: 996311)</strong>
-                  <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
-                    {reservation.roomNumber ? `Room ${reservation.roomNumber}` : 'Room Unassigned'}
-                    {reservation.ratePlanCode ? ` (${reservation.ratePlanCode})` : ''}
-                  </div>
-                </td>
-                <td style={{ padding: '0.75rem', textAlign: 'center' }}>{nights}</td>
-                <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(roomRateDisplay)}</td>
-                <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(roomTaxDisplay)}</td>
-                <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 700 }}>₹{formatInr(roomSectionTotal)}</td>
-              </tr>
+              {isGroupVoucher ? (
+                voucherRoomsList.map((vRm, vIdx) => (
+                  <tr key={`v-row-${vIdx}`} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                    <td style={{ padding: '0.75rem' }}>
+                      <strong>Room Accommodation (SAC: 996311)</strong>
+                      <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                        {vRm.roomNumber ? `Room ${vRm.roomNumber}` : 'Room Unassigned'}
+                        {vRm.roomTypeName ? ` • ${vRm.roomTypeName}` : ''}
+                        {vRm.ratePlanCode ? ` (${vRm.ratePlanCode})` : ''}
+                      </div>
+                    </td>
+                    <td style={{ padding: '0.75rem', textAlign: 'center' }}>{nights}</td>
+                    <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(vRm.ratePerNight)}</td>
+                    <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(vRm.taxTotal)}</td>
+                    <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 700 }}>₹{formatInr(vRm.grossTotal)}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                  <td style={{ padding: '0.75rem' }}>
+                    <strong>Room Accommodation (SAC: 996311)</strong>
+                    <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                      {reservation.roomNumber ? `Room ${reservation.roomNumber}` : 'Room Unassigned'}
+                      {reservation.ratePlanCode ? ` (${reservation.ratePlanCode})` : ''}
+                    </div>
+                  </td>
+                  <td style={{ padding: '0.75rem', textAlign: 'center' }}>{nights}</td>
+                  <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(roomRateDisplay)}</td>
+                  <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(roomTaxDisplay)}</td>
+                  <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 700 }}>₹{formatInr(roomSectionTotal)}</td>
+                </tr>
+              )}
               {extraDebitCharges.map((tx) => {
                 const txBase = Number(tx.amount) || 0;
                 const txTax = Number(tx.tax) || 0;
@@ -351,8 +415,12 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
                   <tr key={tx.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
                     <td style={{ padding: '0.65rem 0.75rem' }}>
                       <strong>{tx.category || 'Extra Charge'}</strong>
-                      {tx.desc && tx.desc !== tx.category && (
-                        <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{tx.desc}</div>
+                      {(tx.roomNumber || (tx.desc && tx.desc !== tx.category)) && (
+                        <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                          {tx.roomNumber ? `Room ${tx.roomNumber}` : ''}
+                          {tx.roomNumber && tx.desc && tx.desc !== tx.category ? ' • ' : ''}
+                          {tx.desc && tx.desc !== tx.category ? tx.desc : ''}
+                        </div>
                       )}
                     </td>
                     <td style={{ padding: '0.65rem 0.75rem', textAlign: 'center' }}>1</td>

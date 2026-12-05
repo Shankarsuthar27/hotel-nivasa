@@ -349,8 +349,14 @@ export default function FolioModal({
                   </button>
                   <button
                     className="btn-primary"
+                    disabled={Number(reservation.balanceDue ?? 0) <= 0}
+                    title={Number(reservation.balanceDue ?? 0) <= 0 ? 'Folio is settled (₹0.00 outstanding)' : 'Record a payment'}
                     onClick={() => setShowAddPaymentModal(true)}
-                    style={{ fontSize: '0.78rem', padding: '0.4rem 0.75rem' }}
+                    style={{
+                      fontSize: '0.78rem',
+                      padding: '0.4rem 0.75rem',
+                      ...(Number(reservation.balanceDue ?? 0) <= 0 ? { opacity: 0.5, cursor: 'not-allowed' } : {})
+                    }}
                   >
                     <CreditCard size={14} />
                     <span>Add Payment</span>
@@ -529,6 +535,8 @@ export default function FolioModal({
                 category: chargeData.category,
                 particulars: chargeData.particulars,
                 amount: Number(chargeData.amount),
+                roomNumber: chargeData.roomNumber || reservation.roomNumber,
+                roomId: chargeData.roomId || reservation.roomId,
                 receiptNumber: chargeData.receiptNumber || '',
                 reference: chargeData.receiptNumber || chargeData.reference,
                 desc: chargeData.description || chargeData.category

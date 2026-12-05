@@ -232,7 +232,19 @@ export function isResMatchingRoom(res, room) {
   if (checkVal(res.allocatedRoomId)) return true;
   if (checkVal(res.assignedRoomId)) return true;
 
-  if (Array.isArray(res.configuredRooms)) {
+  const hasAllocated = Array.isArray(res.allocatedRooms) && res.allocatedRooms.length > 0;
+  if (hasAllocated) {
+    if (res.allocatedRooms.some((ar) => {
+      if (!ar) return false;
+      const arSt = String(ar.status || '').toLowerCase().replace(/[\s-]+/g, '_');
+      if (arSt === 'checked_out' || arSt === 'checkedout' || arSt === 'cancelled' || arSt === 'canceled' || arSt === 'no_show' || arSt === 'departed') {
+        return false;
+      }
+      return checkVal(ar.roomId) || checkVal(ar.id) || checkVal(ar.roomNumber) || checkVal(ar.roomNum);
+    })) {
+      return true;
+    }
+  } else if (Array.isArray(res.configuredRooms)) {
     if (res.configuredRooms.some((cr) => checkVal(cr?.roomId) || checkVal(cr?.roomNumber))) {
       return true;
     }

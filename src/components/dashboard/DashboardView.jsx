@@ -49,16 +49,51 @@ export default function DashboardView({
 
   // --- Dynamic PMS Metric Calculations ---
   const totalRooms = rooms.length;
-  const maintenanceRoomsCount = rooms.filter((r) => {
-    const st = normStatus(r.status);
-    const op = normStatus(r.operational);
-    return st === 'maintenance' || st === 'out_of_order' || op === 'maintenance' || op === 'out_of_order';
-  }).length;
   const inHouseReservations = reservations.filter((r) => {
     const st = normStatus(r.status);
     return st === 'in_house' || st === 'checked_in';
   });
-  const occupiedRoomsCount = inHouseReservations.length;
+
+  const isResOccupyingRoom = (res, room) => {
+    if (!res || !room) return false;
+    const rNum = String(room.roomNumber || '').trim();
+    const rId = String(room.id || '').trim();
+    const matchesRoom = (candRoomId, candRoomNumber) => {
+      const cId = String(candRoomId || '').trim();
+      const cNum = String(candRoomNumber || '').trim().replace(/^rm_/, '');
+      return Boolean(
+        (cId && (cId === rId || (rNum && (cId === `rm_${rNum}` || cId === rNum)))) ||
+        (rNum && cNum && cNum === rNum)
+      );
+    };
+
+    if (matchesRoom(res.roomId, res.roomNumber || res.roomNum)) {
+      return true;
+    }
+
+    const groupRooms = Array.isArray(res.allocatedRooms) && res.allocatedRooms.length > 0
+      ? res.allocatedRooms
+      : (Array.isArray(res.configuredRooms) ? res.configuredRooms : []);
+
+    return groupRooms.some((ar) => {
+      if (!ar) return false;
+      const arStatus = normStatus(ar.status);
+      if (arStatus === 'checked_out' || arStatus === 'cancelled' || arStatus === 'canceled' || arStatus === 'no_show' || arStatus === 'departed') {
+        return false;
+      }
+      return matchesRoom(ar.roomId || ar.id, ar.roomNumber || ar.roomNum);
+    });
+  };
+
+  const occupiedRoomsCount = rooms.filter((r) =>
+    inHouseReservations.some((res) => isResOccupyingRoom(res, r))
+  ).length;
+  const maintenanceRoomsCount = rooms.filter((r) => {
+    if (inHouseReservations.some((res) => isResOccupyingRoom(res, r))) return false;
+    const st = normStatus(r.status);
+    const op = normStatus(r.operational);
+    return st === 'maintenance' || st === 'out_of_order' || op === 'maintenance' || op === 'out_of_order';
+  }).length;
   const availableRoomsCount = Math.max(0, totalRooms - occupiedRoomsCount - maintenanceRoomsCount);
 
   // Arrivals today:

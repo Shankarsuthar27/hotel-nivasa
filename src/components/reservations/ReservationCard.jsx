@@ -660,10 +660,23 @@ export default function ReservationCard({
                 const rmNum = reservation.roomNumber || (reservation.roomId && reservation.roomId !== 'unassigned' ? String(reservation.roomId).replace(/^rm_/, '') : '');
                 const rtName = reservation.roomTypeName || 'Room';
                 const rpCode = reservation.ratePlanCode || '';
+                const groupRooms = (Array.isArray(reservation.allocatedRooms) && reservation.allocatedRooms.length > 0)
+                  ? reservation.allocatedRooms
+                  : (Array.isArray(reservation.configuredRooms) && reservation.configuredRooms.length > 0 ? reservation.configuredRooms : []);
+                const totalRoomsNum = Math.max(groupRooms.length, Number(reservation.roomsCount) || 1);
+                const isGroupRes = totalRoomsNum > 1;
+                const allRoomNums = groupRooms
+                  .map((gr) => String(gr?.roomNumber || (gr?.roomId ? String(gr.roomId).replace(/^rm_/, '') : '')).trim())
+                  .filter(Boolean);
+                const roomNumsDisplay = allRoomNums.length > 0
+                  ? (allRoomNums.length > 2 ? `${allRoomNums.slice(0, 2).join(', ')} +${allRoomNums.length - 2}` : allRoomNums.join(', '))
+                  : rmNum;
+                const fullRoomsListText = allRoomNums.length > 0 ? allRoomNums.join(', ') : rmNum;
                 return (
                   <div className="flex items-center flex-wrap gap-1.5 small-title-2 text-gray-700 font-medium">
                     <span>{rtName}</span>
                     <span
+                      title={fullRoomsListText ? `Assigned rooms: ${fullRoomsListText}` : 'No room assigned'}
                       style={{
                         backgroundColor: '#f1f5f9',
                         color: '#334155',
@@ -675,8 +688,25 @@ export default function ReservationCard({
                         whiteSpace: 'nowrap'
                       }}
                     >
-                      {rmNum ? `Rm ${rmNum}` : 'Unassigned'}
+                      {roomNumsDisplay ? `Rm ${roomNumsDisplay}` : 'Unassigned'}
                     </span>
+                    {isGroupRes && (
+                      <span
+                        title={`Group Reservation (${totalRoomsNum} Rooms)`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: '20px',
+                          height: '16px',
+                          borderRadius: '9999px',
+                          backgroundColor: '#9333ea',
+                          color: '#ffffff'
+                        }}
+                      >
+                        <Users size={10} strokeWidth={2.4} />
+                      </span>
+                    )}
                     {rpCode && (
                       <span className="text-gray-500 font-medium">· {rpCode}</span>
                     )}

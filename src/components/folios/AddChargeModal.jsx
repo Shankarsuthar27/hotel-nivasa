@@ -31,6 +31,7 @@ export default function AddChargeModal({
   onClose,
   reservation = {},
   folio = {},
+  defaultRoomNumber = '',
   onConfirmCharge
 }) {
   const guestTitle = reservation?.primaryGuest?.title || '';
@@ -40,11 +41,33 @@ export default function AddChargeModal({
 
   const guestFullNameLower = rawGuestName.toLowerCase();
   const folioNumber = folio?.folioNumber || reservation?.folioId || 'FOL_1';
-  const roomNumber = reservation?.roomNumber || (reservation?.assignedRoomId ? reservation.assignedRoomId.replace('rm_', '') : '102');
+  const fallbackRoomNumber = reservation?.roomNumber || (reservation?.assignedRoomId ? reservation.assignedRoomId.replace('rm_', '') : '102');
+
+  const rawMultiRooms = (Array.isArray(reservation?.allocatedRooms) && reservation.allocatedRooms.length > 0)
+    ? reservation.allocatedRooms
+    : (Array.isArray(reservation?.configuredRooms) && reservation.configuredRooms.length > 0 ? reservation.configuredRooms : []);
+
+  const roomOptions = React.useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    rawMultiRooms.forEach((rm) => {
+      const num = String(rm?.roomNumber || (rm?.roomId ? String(rm.roomId).replace(/^rm_/, '') : '') || '').trim();
+      if (num && !seen.has(num)) {
+        seen.add(num);
+        list.push({ roomNumber: num, roomId: rm?.roomId || '' });
+      }
+    });
+    if (list.length === 0 && fallbackRoomNumber) {
+      list.push({ roomNumber: String(fallbackRoomNumber), roomId: reservation?.roomId || '' });
+    }
+    return list;
+  }, [rawMultiRooms, fallbackRoomNumber, reservation?.roomId]);
+
+  const initialRoomChoice = defaultRoomNumber || (roomOptions.length === 1 ? roomOptions[0].roomNumber : '');
 
   // Form State
   const [selectedFolio, setSelectedFolio] = useState(folioNumber);
-  const [selectedRoomNumber, setSelectedRoomNumber] = useState(roomNumber);
+  const [selectedRoomNumber, setSelectedRoomNumber] = useState(initialRoomChoice);
   const [chargeDate, setChargeDate] = useState(getTodayIsoDate());
   const [receiptNumber, setReceiptNumber] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -71,7 +94,7 @@ export default function AddChargeModal({
   useEffect(() => {
     if (isOpen) {
       setSelectedFolio(folioNumber);
-      setSelectedRoomNumber(roomNumber);
+      setSelectedRoomNumber(defaultRoomNumber || (roomOptions.length === 1 ? roomOptions[0].roomNumber : ''));
       setChargeDate(getTodayIsoDate());
       setReceiptNumber('');
       setSelectedCategory('');
@@ -81,7 +104,7 @@ export default function AddChargeModal({
       setAmount('');
       setDescription('');
     }
-  }, [isOpen, folioNumber, roomNumber]);
+  }, [isOpen, folioNumber, defaultRoomNumber, fallbackRoomNumber]);
 
   if (!isOpen) return null;
 
@@ -91,6 +114,10 @@ export default function AddChargeModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (roomOptions.length > 1 && !selectedRoomNumber) {
+      alert('Please select a room number.');
+      return;
+    }
     if (!selectedCategory) {
       alert('Please select a charge category.');
       return;
@@ -101,10 +128,12 @@ export default function AddChargeModal({
       return;
     }
 
+    const matchedRoomOpt = roomOptions.find((r) => r.roomNumber === selectedRoomNumber);
     if (onConfirmCharge) {
       onConfirmCharge({
         folioId: selectedFolio,
-        roomNumber: selectedRoomNumber,
+        roomNumber: selectedRoomNumber || fallbackRoomNumber,
+        roomId: matchedRoomOpt?.roomId || reservation?.roomId || '',
         date: chargeDate || getTodayIsoDate(),
         receiptNumber: receiptNumber.trim(),
         reference: receiptNumber.trim() || '-',
@@ -172,14 +201,21 @@ export default function AddChargeModal({
 
           {/* Field 2: Room Number */}
           <div className="add-charge-field-group">
-            <label className="add-charge-label">Room Number</label>
+            <label className="add-charge-label">
+              Room Number{roomOptions.length > 1 && <span className="add-charge-required">*</span>}
+            </label>
             <div className="add-charge-select-wrap">
               <select
                 className="add-charge-select"
                 value={selectedRoomNumber}
                 onChange={(e) => setSelectedRoomNumber(e.target.value)}
               >
-                <option value={selectedRoomNumber}>{selectedRoomNumber}</option>
+                {roomOptions.length > 1 && <option value="">Select a room</option>}
+                {roomOptions.map((rm) => (
+                  <option key={rm.roomNumber} value={rm.roomNumber}>
+                    {rm.roomNumber}
+                  </option>
+                ))}
               </select>
               <ChevronDown size={16} className="add-charge-chevron" />
             </div>

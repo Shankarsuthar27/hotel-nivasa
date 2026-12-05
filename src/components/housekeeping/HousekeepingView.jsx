@@ -109,11 +109,33 @@ export default function HousekeepingView({
     if (normStatus !== 'in_house' && normStatus !== 'checked_in') return false;
 
     const rNum = String(room.roomNumber || '').trim();
-    const resNum = String(res.roomNumber || res.roomNum || '').trim();
-    return (
-      (res.roomId && (res.roomId === room.id || res.roomId === `rm_${rNum}` || res.roomId === rNum)) ||
-      (rNum && resNum && resNum === rNum)
-    );
+    const rId = String(room.id || '').trim();
+    const matchesRoom = (candRoomId, candRoomNumber) => {
+      const cId = String(candRoomId || '').trim();
+      const cNum = String(candRoomNumber || '').trim().replace(/^rm_/, '');
+      return Boolean(
+        (cId && (cId === rId || (rNum && (cId === `rm_${rNum}` || cId === rNum)))) ||
+        (rNum && cNum && cNum === rNum)
+      );
+    };
+
+    if (matchesRoom(res.roomId, res.roomNumber || res.roomNum)) {
+      return true;
+    }
+
+    // Group reservations store all occupied rooms in allocatedRooms (or configuredRooms)
+    const groupRooms = Array.isArray(res.allocatedRooms) && res.allocatedRooms.length > 0
+      ? res.allocatedRooms
+      : (Array.isArray(res.configuredRooms) ? res.configuredRooms : []);
+
+    return groupRooms.some((ar) => {
+      if (!ar) return false;
+      const arStatus = String(ar.status || '').toLowerCase().replace(/[\s-]+/g, '_');
+      if (arStatus === 'checked_out' || arStatus === 'cancelled' || arStatus === 'canceled' || arStatus === 'no_show' || arStatus === 'departed') {
+        return false;
+      }
+      return matchesRoom(ar.roomId || ar.id, ar.roomNumber || ar.roomNum);
+    });
   };
 
   // Compute counts for top status legend
@@ -155,7 +177,12 @@ export default function HousekeepingView({
       }
       const hasRoomId = Boolean(r.roomId && String(r.roomId).trim() !== '' && String(r.roomId).toLowerCase() !== 'unassigned');
       const hasRoomNum = Boolean(r.roomNumber && String(r.roomNumber).trim() !== '' && String(r.roomNumber).toLowerCase() !== 'unassigned');
-      return !hasRoomId && !hasRoomNum;
+      const hasGroupRoom = Array.isArray(r.allocatedRooms) && r.allocatedRooms.some((ar) => {
+        const gId = String(ar?.roomId || '').trim();
+        const gNum = String(ar?.roomNumber || '').trim();
+        return (gId !== '' && gId.toLowerCase() !== 'unassigned') || (gNum !== '' && gNum.toLowerCase() !== 'unassigned');
+      });
+      return !hasRoomId && !hasRoomNum && !hasGroupRoom;
     });
   }, [reservations]);
 

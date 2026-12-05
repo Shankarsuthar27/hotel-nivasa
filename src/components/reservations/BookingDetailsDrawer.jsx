@@ -20,7 +20,11 @@ import {
   LogOut,
   LogIn,
   BedDouble,
-  PlusCircle
+  PlusCircle,
+  Users,
+  MoreVertical,
+  ChevronUp,
+  ChevronDown
 } from 'lucide-react';
 import CustomTimePickerModal from '../common/CustomTimePickerModal';
 import GuestCheckOutModal from './GuestCheckOutModal';
@@ -47,6 +51,8 @@ export default function BookingDetailsDrawer({
   const [isCheckOutModalOpen, setIsCheckOutModalOpen] = useState(false);
   const [isCheckInModalOpen, setIsCheckInModalOpen] = useState(false);
   const [isAddChargeOpen, setIsAddChargeOpen] = useState(false);
+  const [expandedGroupCards, setExpandedGroupCards] = useState({ 0: true, 1: true, 2: true, 3: true });
+  const [groupCardMenuIdx, setGroupCardMenuIdx] = useState(null);
 
   // Lock background scrolling when drawer is open
   useEffect(() => {
@@ -78,7 +84,7 @@ export default function BookingDetailsDrawer({
   const guest = reservation.primaryGuest || {};
   const rawName = guest.name || `${guest.title || ''} ${guest.firstName || ''} ${guest.lastName || ''}`.trim() || reservation.guestName || 'krishna kumar';
   // Strip honorifics (Mr., Mrs., etc.) and lowercase to match the screenshot "krishna kumar"
-  const displayName = rawName.replace(/^(mr\.|mrs\.|ms\.|dr\.|mr|mrs|ms|dr)\s+/i, '').trim().toLowerCase();
+  const displayName = rawName.replace(/^(mr\.|mrs\.|ms\.|dr\.|mr|mrs|ms|dr)\s+/i, '').trim();
 
   // Timezone-safe date formatter: "Mon 26, Oct 2026"
   const formatDate = (dateStr) => {
@@ -178,9 +184,14 @@ export default function BookingDetailsDrawer({
   const guestEmail = guest.email || reservation.guestEmail || '—';
   const guestPhone = guest.phone || reservation.guestPhone || '—';
 
+  const rawGroupRooms = (Array.isArray(reservation.allocatedRooms) && reservation.allocatedRooms.length > 0)
+    ? reservation.allocatedRooms
+    : (Array.isArray(reservation.configuredRooms) && reservation.configuredRooms.length > 0 ? reservation.configuredRooms : []);
+  const isGroupBooking = rawGroupRooms.length > 1;
+
   const drawerElement = (
     <div className="booking-details-backdrop no-scrollbar" onClick={onClose}>
-      <div className="booking-details-drawer no-scrollbar" onClick={(e) => e.stopPropagation()}>
+      <div className={`booking-details-drawer no-scrollbar ${isGroupBooking ? 'is-group-drawer' : ''}`} onClick={(e) => { e.stopPropagation(); setGroupCardMenuIdx(null); }}>
         {/* Top Header */}
         <div className="booking-details-header">
           <div className="booking-details-header-title-wrap">
@@ -201,8 +212,8 @@ export default function BookingDetailsDrawer({
           </button>
         </div>
 
-        {/* 2-Column Content Body */}
-        <div className="booking-details-body no-scrollbar" ref={bodyRef}>
+        {/* 2/3-Column Content Body */}
+        <div className={`booking-details-body no-scrollbar ${isGroupBooking ? 'is-group-body' : ''}`} ref={bodyRef}>
           {/* Left Column: Guest Overview & Edit CTA */}
           <div className="booking-details-left-col no-scrollbar">
             <div className="booking-details-guest-info">
@@ -548,6 +559,218 @@ export default function BookingDetailsDrawer({
               </div>
             </div>
           </div>
+
+          {/* 3rd Column: Group Reservation (only when >1 room booked) */}
+          {isGroupBooking && (
+            <div className="booking-details-group-col no-scrollbar">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '0.65rem', borderBottom: '1px solid #f1f5f9' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Users size={16} color="#2563eb" />
+                  <h4 className="booking-details-section-title" style={{ margin: 0 }}>Group Reservation</h4>
+                </div>
+                <span style={{
+                  background: '#eff6ff',
+                  color: '#2563eb',
+                  fontSize: '0.74rem',
+                  fontWeight: 700,
+                  padding: '3px 10px',
+                  borderRadius: '9999px'
+                }}>
+                  {rawGroupRooms.length} Rooms
+                </span>
+              </div>
+
+              {rawGroupRooms.map((rmItem, idx) => {
+                const isCardExpanded = expandedGroupCards[idx] !== false;
+                const rmNumLabel = rmItem.roomNumber || (rmItem.roomId ? String(rmItem.roomId).replace(/^rm_/, '') : '');
+                const rmTitle = `${rmItem.roomTypeName || roomTypeName || 'Room'}${rmNumLabel ? ` — ${rmNumLabel}` : ''}`;
+                const rmRatePlan = rmItem.ratePlanName || rmItem.ratePlanCode || ratePlanLabel;
+                const rmAdults = Number(rmItem.adults) || 1;
+                const cardStatusLabel = isInHouse ? 'Checked In' : isConfirmed ? 'Confirmed' : isCheckedOut ? 'Checked Out' : statusLabel;
+                const cardBadgeBg = isInHouse ? '#eff6ff' : isConfirmed ? '#ecfdf5' : isCheckedOut ? '#f1f5f9' : '#fef2f2';
+                const cardBadgeColor = isInHouse ? '#2563eb' : isConfirmed ? '#16a34a' : isCheckedOut ? '#475569' : '#dc2626';
+
+                return (
+                  <div key={`grp-card-${idx}`} className="booking-group-room-card">
+                    <div
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', cursor: 'pointer' }}
+                      onClick={() => setExpandedGroupCards((prev) => ({ ...prev, [idx]: !isCardExpanded }))}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                        <div style={{
+                          width: '30px',
+                          height: '30px',
+                          borderRadius: '8px',
+                          background: '#eff6ff',
+                          color: '#2563eb',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
+                        }}>
+                          <BedDouble size={15} />
+                        </div>
+                        <span
+                          style={{
+                            fontSize: '0.84rem',
+                            fontWeight: 700,
+                            color: '#0f172a',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }}
+                          title={rmTitle}
+                        >
+                          {rmTitle}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                        <span style={{
+                          background: cardBadgeBg,
+                          color: cardBadgeColor,
+                          fontSize: '0.7rem',
+                          fontWeight: 600,
+                          padding: '2px 8px',
+                          borderRadius: '9999px',
+                          whiteSpace: 'nowrap'
+                        }}>
+                          {cardStatusLabel}
+                        </span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontSize: '0.76rem', color: '#64748b', fontWeight: 600 }}>
+                          <User size={12} />
+                          {rmAdults}
+                        </span>
+                        <div style={{ position: 'relative' }} onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => setGroupCardMenuIdx(groupCardMenuIdx === idx ? null : idx)}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              padding: '3px',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              color: '#64748b',
+                              display: 'flex',
+                              alignItems: 'center'
+                            }}
+                          >
+                            <MoreVertical size={15} />
+                          </button>
+
+                          {groupCardMenuIdx === idx && (isInHouse || isConfirmed) && (
+                            <div
+                              style={{
+                                position: 'absolute',
+                                top: 'calc(100% + 4px)',
+                                right: 0,
+                                background: '#ffffff',
+                                border: '1px solid #e2e8f0',
+                                borderRadius: '10px',
+                                boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
+                                padding: '4px',
+                                zIndex: 1000,
+                                minWidth: '165px'
+                              }}
+                            >
+                              {isInHouse ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setGroupCardMenuIdx(null);
+                                    if (onCheckOut) {
+                                      onClose();
+                                      onCheckOut(reservation);
+                                    } else {
+                                      setIsCheckOutModalOpen(true);
+                                    }
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    padding: '8px 10px',
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: '#dc2626',
+                                    fontSize: '0.82rem',
+                                    fontWeight: 600,
+                                    borderRadius: '7px',
+                                    cursor: 'pointer',
+                                    textAlign: 'left'
+                                  }}
+                                >
+                                  <LogOut size={14} />
+                                  <span>Check Out Room</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setGroupCardMenuIdx(null);
+                                    if (onCheckIn) {
+                                      onClose();
+                                      onCheckIn(reservation);
+                                    } else {
+                                      setIsCheckInModalOpen(true);
+                                    }
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    padding: '8px 10px',
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: '#059669',
+                                    fontSize: '0.82rem',
+                                    fontWeight: 600,
+                                    borderRadius: '7px',
+                                    cursor: 'pointer',
+                                    textAlign: 'left'
+                                  }}
+                                >
+                                  <LogIn size={14} />
+                                  <span>Check In Room</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        {isCardExpanded ? <ChevronUp size={14} color="#2563eb" /> : <ChevronDown size={14} color="#64748b" />}
+                      </div>
+                    </div>
+
+                    {isCardExpanded && (
+                      <div style={{
+                        display: 'grid',
+                        gridTemplateColumns: '1fr 1fr',
+                        gap: '0.75rem',
+                        paddingTop: '0.65rem',
+                        borderTop: '1px solid #f1f5f9'
+                      }}>
+                        <div>
+                          <div style={{ fontSize: '0.7rem', color: '#64748b', marginBottom: '2px' }}>Guest Name</div>
+                          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a' }}>
+                            {displayName}
+                          </div>
+                        </div>
+                        <div>
+                          <div style={{ fontSize: '0.7rem', color: '#64748b', marginBottom: '2px' }}>Rate Plan</div>
+                          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a' }}>
+                            {rmRatePlan}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
@@ -610,7 +833,9 @@ export default function BookingDetailsDrawer({
               reference: chargeData.receiptNumber || chargeData.reference,
               amount: chargeData.amount,
               description: chargeData.description,
-              taxPricingMode: chargeData.taxPricingMode
+              taxPricingMode: chargeData.taxPricingMode,
+              roomNumber: chargeData.roomNumber || reservation.roomNumber,
+              roomId: chargeData.roomId || reservation.roomId
             });
             setIsAddChargeOpen(false);
           }}

@@ -159,12 +159,38 @@ function CustomTimePicker({ value, onChange, label = 'Time', required = true, pl
   );
 }
 
+// Normalize room type names so minor spelling variants (e.g. SUPIRIOR / SUPERIOR) match consistently
+function normalizeRoomTypeLabel(val) {
+  const s = String(val || '').trim().toUpperCase().replace(/[\s_-]+/g, ' ');
+  if (s === 'SUPIRIOR' || s === 'SUPERIOR') return 'SUPERIOR';
+  if (s === 'DOUBLE SIGNLE' || s === 'DOUBLE SINGLE') return 'DOUBLE SINGLE';
+  if (s === 'DELUX ROOM' || s === 'DELUXE ROOM' || s === 'DELUXE') return 'DELUXE';
+  if (s === 'SEMI DELUXE') return 'SEMI DELUXE';
+  return s;
+}
+
 // Helper to check if a room belongs to a given room type
-function isMatchingRoomType(room, targetRoomTypeId) {
+function isMatchingRoomType(room, targetRoomTypeId, allRoomTypes = []) {
   if (!room || !targetRoomTypeId) return false;
-  if (room.roomTypeId === targetRoomTypeId) return true;
-  if (targetRoomTypeId === 'rt_standard' && (room.roomTypeId === 'rt_normal' || room.roomTypeId === 'rt_standard')) return true;
-  if (targetRoomTypeId === 'rt_normal' && (room.roomTypeId === 'rt_normal' || room.roomTypeId === 'rt_standard')) return true;
+  const rTypeId = String(room.roomTypeId || '').trim();
+  const tId = String(targetRoomTypeId || '').trim();
+  if (rTypeId && (rTypeId === tId || rTypeId.toLowerCase() === tId.toLowerCase())) return true;
+  if (tId === 'rt_standard' && (rTypeId === 'rt_normal' || rTypeId === 'rt_standard')) return true;
+  if (tId === 'rt_normal' && (rTypeId === 'rt_normal' || rTypeId === 'rt_standard')) return true;
+
+  const targetRt = Array.isArray(allRoomTypes)
+    ? allRoomTypes.find((rt) => rt.id === tId || String(rt.id || '').toLowerCase() === tId.toLowerCase())
+    : null;
+  if (targetRt) {
+    if (targetRt.code && rTypeId && rTypeId.toLowerCase() === String(targetRt.code).trim().toLowerCase()) {
+      return true;
+    }
+    const targetNorm = normalizeRoomTypeLabel(targetRt.name);
+    const roomNorm = normalizeRoomTypeLabel(room.roomTypeName || room.roomType);
+    if (targetNorm && roomNorm && targetNorm === roomNorm) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -456,7 +482,7 @@ export default function AddReservationView({
         }
 
         const firstAvail = allRooms.find(
-          (rmItem) => isMatchingRoomType(rmItem, rt.id) && isRoomAvailableForRow(rmItem, rmId)
+          (rmItem) => isMatchingRoomType(rmItem, rt.id, roomTypes) && isRoomAvailableForRow(rmItem, rmId)
         );
 
         return {
@@ -576,10 +602,12 @@ export default function AddReservationView({
         const hIn = normalizeDateStr(holdingRes.checkInDate);
         const hOut = normalizeDateStr(holdingRes.checkOutDate);
         const today = getTodayIsoDate();
-        const effectiveHOut = hOut < today ? getNextDayIsoDate(today) : hOut;
+        const effectiveHOut = hOut <= today ? getNextDayIsoDate(today) : hOut;
         if (doDateRangesOverlap(reqIn, reqOut, hIn, effectiveHOut)) {
           return false;
         }
+      } else if (reqIn <= getTodayIsoDate()) {
+        return false;
       }
     }
 
@@ -597,7 +625,7 @@ export default function AddReservationView({
 
       if (statusNorm === 'in_house' || statusNorm === 'checked_in') {
         const today = getTodayIsoDate();
-        const effectiveResOut = resOut < today ? getNextDayIsoDate(today) : resOut;
+        const effectiveResOut = resOut <= today ? getNextDayIsoDate(today) : resOut;
         return doDateRangesOverlap(reqIn, reqOut, resIn, effectiveResOut);
       }
 
@@ -614,7 +642,7 @@ export default function AddReservationView({
       prev.map((rm) => {
         if (!rm.roomId || rm.roomId === 'unassigned') {
           const avail = allRooms.find(
-            (r) => isMatchingRoomType(r, rm.roomTypeId) && isRoomAvailableForRow(r, rm.id)
+            (r) => isMatchingRoomType(r, rm.roomTypeId, roomTypes) && isRoomAvailableForRow(r, rm.id)
           );
           if (avail) {
             return { ...rm, roomId: avail.id, roomNumber: avail.roomNumber };
@@ -626,7 +654,7 @@ export default function AddReservationView({
         );
         if (!targetRoom || !isRoomAvailableForRow(targetRoom, rm.id)) {
           const fallback = allRooms.find(
-            (r) => isMatchingRoomType(r, rm.roomTypeId) && isRoomAvailableForRow(r, rm.id)
+            (r) => isMatchingRoomType(r, rm.roomTypeId, roomTypes) && isRoomAvailableForRow(r, rm.id)
           );
           return {
             ...rm,
@@ -699,7 +727,7 @@ export default function AddReservationView({
     const defaultRt = roomTypes.find((rt) => rt.id === defaultRoomTypeId) || roomTypes[0];
     const nextId = (configuredRooms.reduce((max, r) => Math.max(max, r.id), 0) || 0) + 1;
     const firstAvail = allRooms.find(
-      (r) => defaultRt && isMatchingRoomType(r, defaultRt.id) && isRoomAvailableForRow(r, nextId)
+      (r) => defaultRt && isMatchingRoomType(r, defaultRt.id, roomTypes) && isRoomAvailableForRow(r, nextId)
     );
     setConfiguredRooms((prev) => [
       ...prev,
@@ -723,7 +751,7 @@ export default function AddReservationView({
       if (prev.length <= 1) {
         const defaultRt = roomTypes.find((rt) => rt.id === defaultRoomTypeId) || roomTypes[0];
         const firstAvail = allRooms.find(
-          (r) => defaultRt && isMatchingRoomType(r, defaultRt.id) && isRoomAvailableForRow(r, 1)
+          (r) => defaultRt && isMatchingRoomType(r, defaultRt.id, roomTypes) && isRoomAvailableForRow(r, 1)
         );
         return [
           {
@@ -914,6 +942,23 @@ export default function AddReservationView({
       checkOutTime,
       nights,
       roomsCount: configuredRooms.length || 1,
+      allocatedRooms: configuredRooms.map((cr) => {
+        const assignedRm = allRooms.find((r) => isResMatchingRoom({ roomId: cr.roomId, roomNumber: cr.roomId }, r));
+        const rtId = assignedRm?.roomTypeId || cr.roomTypeId;
+        const rtObj = roomTypes.find((rt) => rt.id === rtId || rt.name?.toLowerCase() === String(rtId).toLowerCase());
+        return {
+          roomId: cr.roomId === 'unassigned' ? '' : cr.roomId,
+          roomNumber: cr.roomId && cr.roomId !== 'unassigned' ? (assignedRm?.roomNumber || cr.roomId.replace(/^rm_/, '')) : '',
+          roomTypeId: rtId,
+          roomTypeName: rtObj?.name || cr.roomTypeName || 'Normal',
+          ratePlanCode: cr.ratePlanCode || 'BAR_EP',
+          ratePlanName: cr.ratePlanName || cr.ratePlanCode || 'Starting',
+          adults: Number(cr.adults) || 1,
+          children: Number(cr.children) || 0,
+          rate: Number(cr.rate) || 2500,
+          isTaxInclusive: typeof cr.inclTax === 'boolean' ? cr.inclTax : defaultInclTax
+        };
+      }),
       roomId: primaryRoom.roomId === 'unassigned' ? '' : primaryRoom.roomId,
       roomNumber: primaryRoom.roomId && primaryRoom.roomId !== 'unassigned'
         ? (primaryAssignedRm?.roomNumber || '')
@@ -928,8 +973,8 @@ export default function AddReservationView({
       totalAmount: grandTotal,
       paidAmount: advanceVal,
       balanceDue,
-      adults: Number(primaryRoom.adults) || 1,
-      children: Number(primaryRoom.children) || 0,
+      adults: configuredRooms.reduce((sum, cr) => sum + (Number(cr.adults) || 1), 0),
+      children: configuredRooms.reduce((sum, cr) => sum + (Number(cr.children) || 0), 0),
       configuredRooms: configuredRooms.map((cr) => {
         const rowRm = allRooms.find((r) => isResMatchingRoom({ roomId: cr.roomId, roomNumber: cr.roomId }, r));
         const rowRtId = rowRm?.roomTypeId || cr.roomTypeId;
@@ -1360,11 +1405,33 @@ export default function AddReservationView({
 
           {/* Card 2: Room Configuration (Matching User Screenshots) */}
           <div className="add-res-card" style={{ overflow: 'visible' }}>
-            <div className="add-res-card-header">
+            <div className="add-res-card-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
               <div>
                 <h2 className="add-res-card-title">Room Configuration</h2>
                 <p className="add-res-card-subtitle">Configure room details, guest occupancy, and applicable rates.</p>
               </div>
+              <button
+                type="button"
+                onClick={handleAddRoomRow}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '0.45rem 0.9rem',
+                  borderRadius: '8px',
+                  border: '1px solid #e2e8f0',
+                  background: '#ffffff',
+                  color: '#0f172a',
+                  fontSize: '0.84rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0
+                }}
+              >
+                <Plus size={15} strokeWidth={2.2} />
+                <span>Add More Room</span>
+              </button>
             </div>
 
             <div style={{ overflow: 'visible', width: '100%' }}>
@@ -1395,9 +1462,13 @@ export default function AddReservationView({
                 <tbody>
                   {configuredRooms.map((rm) => {
                     const currentRoomType = roomTypes.find((rt) => rt.id === rm.roomTypeId);
-                    const matchingRooms = allRooms.filter(
-                      (r) => isMatchingRoomType(r, rm.roomTypeId) && isRoomAvailableForRow(r, rm.id)
-                    );
+                    const matchingRooms = allRooms
+                      .filter(
+                        (r) => isMatchingRoomType(r, rm.roomTypeId, roomTypes) && isRoomAvailableForRow(r, rm.id)
+                      )
+                      .sort((a, b) =>
+                        String(a.roomNumber || a.id).localeCompare(String(b.roomNumber || b.id), undefined, { numeric: true })
+                      );
                     const selectedRoom = (rm.roomId && rm.roomId !== 'unassigned')
                       ? allRooms.find((r) =>
                           isResMatchingRoom({ roomId: rm.roomId, roomNumber: rm.roomId }, r)
