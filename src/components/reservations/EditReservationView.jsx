@@ -1884,7 +1884,10 @@ export default function EditReservationView({
 
           <div className="edit-res-guest-title-col">
             <div className="edit-res-name-badge-row">
-              <span className="edit-res-guest-name">
+              <span
+                className="edit-res-guest-name"
+                title={`${guestForm.title} ${guestForm.firstName} ${guestForm.lastName}`.trim()}
+              >
                 {guestForm.title} {guestForm.firstName} {guestForm.lastName}
               </span>
               <span className={`edit-res-status-pill ${isInHouse ? 'in-house' : isConfirmed ? 'confirmed' : isCheckedOut ? 'checked-out' : isCancelled ? 'cancelled' : isNoShow ? 'no-show' : ''}`}>
