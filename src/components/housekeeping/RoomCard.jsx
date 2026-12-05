@@ -20,6 +20,7 @@ export default function RoomCard({
   onToggleSelect,
   onUpdateStatus,
   onRequestMarkClean,
+  onRequestMarkDirty,
   onOpenMaintenance,
   onOpenReservation,
   onNewReservation,
@@ -150,6 +151,10 @@ export default function RoomCard({
     e.stopPropagation();
     if (isDirty && onRequestMarkClean) {
       onRequestMarkClean(room);
+      return;
+    }
+    if (!isDirty && onRequestMarkDirty) {
+      onRequestMarkDirty(room);
       return;
     }
     if (onUpdateStatus) {

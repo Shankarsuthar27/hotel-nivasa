@@ -35,6 +35,9 @@ export default function HousekeepingView({
   // Mark Clean Drawer State (opens when marking dirty room(s) clean to capture cleaner name & time)
   const [cleanDrawerRooms, setCleanDrawerRooms] = useState([]);
 
+  // Mark Dirty Confirmation Modal State (opens when marking clean/available room(s) dirty)
+  const [dirtyConfirmRooms, setDirtyConfirmRooms] = useState([]);
+
   // Maintenance / Block Room Drawer State (Matching OTAL PMS Specification)
   const [maintenanceRoom, setMaintenanceRoom] = useState(null);
   const [blockCheckIn, setBlockCheckIn] = useState('2026-11-02');
@@ -356,6 +359,13 @@ export default function HousekeepingView({
       const targetRooms = rooms.filter((r) => selectedRooms.has(r.id));
       if (targetRooms.length > 0) {
         setCleanDrawerRooms(targetRooms);
+        return;
+      }
+    }
+    if (newStatus === 'dirty') {
+      const targetRooms = rooms.filter((r) => selectedRooms.has(r.id));
+      if (targetRooms.length > 0) {
+        setDirtyConfirmRooms(targetRooms);
         return;
       }
     }
@@ -689,6 +699,7 @@ export default function HousekeepingView({
                       onToggleSelect={handleToggleSelect}
                       onUpdateStatus={onUpdateStatus}
                       onRequestMarkClean={(rm) => setCleanDrawerRooms([rm])}
+                      onRequestMarkDirty={(rm) => setDirtyConfirmRooms([rm])}
                       onOpenMaintenance={(r) => handleOpenMaintenance(r)}
                       onOpenReservation={(r) => {
                         if (onNewReservation) {
@@ -1006,6 +1017,135 @@ export default function HousekeepingView({
           setCleanDrawerRooms([]);
         }}
       />
+
+      {/* 8. Mark Room Dirty Confirmation Modal */}
+      {dirtyConfirmRooms.length > 0 && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.45)',
+            backdropFilter: 'blur(2px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1200,
+            padding: '1rem'
+          }}
+          onClick={() => setDirtyConfirmRooms([])}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '420px',
+              boxShadow: '0 20px 45px rgba(15, 23, 42, 0.18)',
+              border: '1px solid #e2e8f0',
+              overflow: 'hidden'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ padding: '1.25rem 1.35rem 1rem', display: 'flex', alignItems: 'flex-start', gap: '0.85rem' }}>
+              <div
+                style={{
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: '10px',
+                  backgroundColor: '#fef3c7',
+                  color: '#d97706',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <AlertCircle size={20} />
+              </div>
+              <div style={{ flex: 1 }}>
+                <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 700, color: '#0f172a' }}>
+                  {dirtyConfirmRooms.length === 1
+                    ? `Mark Room ${String(dirtyConfirmRooms[0].roomNumber || dirtyConfirmRooms[0].id).replace(/^rm_/, '')} as Dirty?`
+                    : `Mark ${dirtyConfirmRooms.length} Rooms as Dirty?`}
+                </h3>
+                <p style={{ margin: '0.4rem 0 0', fontSize: '0.86rem', color: '#475569', lineHeight: 1.45 }}>
+                  {dirtyConfirmRooms.length === 1
+                    ? `Room ${String(dirtyConfirmRooms[0].roomNumber || dirtyConfirmRooms[0].id).replace(/^rm_/, '')} will be marked as Dirty and cannot be assigned for check-in until it is marked clean.`
+                    : `Rooms ${dirtyConfirmRooms.map((r) => String(r.roomNumber || r.id).replace(/^rm_/, '')).join(', ')} will be marked as Dirty until cleaned.`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDirtyConfirmRooms([])}
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  color: '#64748b',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  display: 'flex',
+                  alignItems: 'center'
+                }}
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                padding: '0.85rem 1.35rem',
+                backgroundColor: '#f8fafc',
+                borderTop: '1px solid #e2e8f0',
+                display: 'flex',
+                justifyContent: 'flex-end',
+                gap: '0.6rem'
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setDirtyConfirmRooms([])}
+                style={{
+                  padding: '0.5rem 1rem',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  color: '#334155',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onUpdateStatus) {
+                    dirtyConfirmRooms.forEach((rm) => {
+                      onUpdateStatus(rm.id, 'dirty');
+                    });
+                  }
+                  setSelectedRooms(new Set());
+                  setDirtyConfirmRooms([]);
+                }}
+                style={{
+                  padding: '0.5rem 1.05rem',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: '#d97706',
+                  color: '#ffffff',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Mark Dirty
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
