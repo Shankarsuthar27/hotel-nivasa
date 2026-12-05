@@ -295,7 +295,14 @@ export default function ReservationsView({
       if (filterSingleLady && !r.isSingleLady) return false;
 
       // Booking Type Filter (ALL vs GROUP)
-      if (bookingType === 'GROUP' && !r.isGroup && (r.adults || 1) <= 1 && (r.children || 0) <= 0 && !r.notes?.toLowerCase()?.includes('group')) return false;
+      if (bookingType === 'GROUP') {
+        const groupRoomsCount = Array.isArray(r.allocatedRooms) && r.allocatedRooms.length > 0
+          ? r.allocatedRooms.length
+          : (Array.isArray(r.configuredRooms) ? r.configuredRooms.length : 0);
+        const totalRms = Math.max(groupRoomsCount, Number(r.roomsCount) || 1);
+        const isGroupBooking = Boolean(r.isGroup) || totalRms > 1;
+        if (!isGroupBooking) return false;
+      }
 
       return true;
     }).sort((a, b) => {

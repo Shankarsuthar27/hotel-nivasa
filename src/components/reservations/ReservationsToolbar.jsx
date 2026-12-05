@@ -579,26 +579,50 @@ export default function ReservationsToolbar({
           <span className="small-title-4">Report</span>
         </button>
 
-        {/* Segmented View Mode Toggle Group */}
+        {/* Segmented Booking Type + View Mode Toggle Group */}
         <div className="otal-view-toggle-group">
+          {/* All Reservations */}
+          <button
+            type="button"
+            className={`otal-toggle-tab-btn has-tooltip ${bookingType === 'ALL' ? 'active' : ''}`}
+            onClick={() => onBookingTypeChange && onBookingTypeChange('ALL')}
+            aria-label="All Reservations"
+          >
+            <span className="material-symbols-outlined" style={{ fontSize: '20px' }}>groups</span>
+            <span className="otal-toggle-tooltip">All</span>
+          </button>
+
+          {/* Group Reservations Only */}
+          <button
+            type="button"
+            className={`otal-toggle-tab-btn has-tooltip ${bookingType === 'GROUP' ? 'active' : ''}`}
+            onClick={() => onBookingTypeChange && onBookingTypeChange('GROUP')}
+            aria-label="Group Reservations"
+          >
+            <Users size={18} className="shrink-0" />
+            <span className="otal-toggle-tooltip">Group</span>
+          </button>
+
           {/* List View */}
           <button
             type="button"
-            className={`otal-toggle-action-btn has-border-right ${viewMode === 'list' ? 'active' : ''}`}
-            title="List View"
+            className={`otal-toggle-action-btn has-border-right has-tooltip ${viewMode === 'list' ? 'active-soft' : ''}`}
             onClick={() => onViewModeChange && onViewModeChange('list')}
+            aria-label="List View"
           >
             <List size={18} className="shrink-0" />
+            <span className="otal-toggle-tooltip">List</span>
           </button>
 
           {/* Grid View */}
           <button
             type="button"
-            className={`otal-toggle-action-btn ${viewMode === 'grid' ? 'active' : ''}`}
-            title="Grid View"
+            className={`otal-toggle-action-btn has-tooltip ${viewMode === 'grid' ? 'active-soft' : ''}`}
             onClick={() => onViewModeChange && onViewModeChange('grid')}
+            aria-label="Grid View"
           >
             <LayoutGrid size={18} className="shrink-0" />
+            <span className="otal-toggle-tooltip">Grid</span>
           </button>
         </div>
       </div>

@@ -784,9 +784,24 @@
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   background-color: #ffffff;
-  overflow: hidden;
+  overflow: visible;
   height: 38px;
   box-sizing: border-box;
+}
+
+.otal-toggle-tab-btn,
+.otal-toggle-action-btn {
+  position: relative;
+}
+
+.otal-view-toggle-group > button:first-child {
+  border-top-left-radius: 7px;
+  border-bottom-left-radius: 7px;
+}
+
+.otal-view-toggle-group > button:last-child {
+  border-top-right-radius: 7px;
+  border-bottom-right-radius: 7px;
 }
 
 .otal-toggle-tab-btn {
@@ -795,7 +810,7 @@
   align-items: center;
   justify-content: center;
   width: 52px;
-  height: 38px;
+  height: 36px;
   padding: 0;
   transition: all 0.15s ease;
   background-color: transparent;
@@ -822,7 +837,7 @@
   align-items: center;
   justify-content: center;
   width: 52px;
-  height: 38px;
+  height: 36px;
   padding: 0;
   transition: all 0.15s ease;
   background-color: transparent;
@@ -846,8 +861,55 @@
   color: #ffffff !important;
 }
 
+.otal-toggle-action-btn.active-soft {
+  background-color: #eff6ff !important;
+  color: #2563eb !important;
+}
+
 .otal-toggle-action-btn.active .material-symbols-outlined {
   color: #ffffff !important;
+}
+
+.otal-toggle-tooltip {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%) translateY(-2px);
+  background: #ffffff;
+  color: #2563eb;
+  border: 1px solid #e2e8f0;
+  border-radius: 9999px;
+  padding: 5px 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.1);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+  z-index: 60;
+}
+
+.otal-toggle-tooltip::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  transform: translateX(-50%) rotate(45deg);
+  width: 8px;
+  height: 8px;
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
+  border-left: 1px solid #e2e8f0;
+}
+
+.has-tooltip:hover .otal-toggle-tooltip,
+.has-tooltip:focus-visible .otal-toggle-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
 }
 
 @keyframes otalDropdownFadeIn {

@@ -3749,9 +3749,19 @@ class PMSStore {
         }
       }
 
+      const updatedAllocatedRooms = Array.isArray(r.allocatedRooms)
+        ? r.allocatedRooms.map((ar) => {
+            if (!ar) return ar;
+            const arSt = String(ar.status || '').toLowerCase().replace(/[\s-]+/g, '_');
+            if (arSt === 'cancelled' || arSt === 'canceled' || arSt === 'no_show') return ar;
+            return { ...ar, status: 'checked_out' };
+          })
+        : r.allocatedRooms;
+
       return {
         ...r,
         status: 'checked_out',
+        ...(updatedAllocatedRooms !== undefined ? { allocatedRooms: updatedAllocatedRooms } : {}),
         checkOutDate: nextCheckOutDate,
         checkOutTime: nextCheckOutTime,
         nights: nextNights,
@@ -3763,16 +3773,44 @@ class PMSStore {
       };
     });
 
-    // Automatic Housekeeping Trigger: Checked-out room automatically becomes DIRTY!
-    if (res.roomId || res.roomNumber) {
-      const targetRmNum = String(res.roomNumber || '').trim();
-      const targetRmId = String(res.roomId || '').trim();
-      const isMatchingRm = (rm) =>
-        (targetRmId && (rm.id === targetRmId || rm.roomNumber === targetRmId)) ||
-        (targetRmNum && (String(rm.roomNumber || '').trim() === targetRmNum || rm.id === `rm_${targetRmNum}`));
+    // Automatic Housekeeping Trigger: All checked-out rooms (including group rooms) become DIRTY!
+    const targetRoomIds = new Set();
+    const targetRoomNums = new Set();
+    if (res.roomId) targetRoomIds.add(String(res.roomId).trim());
+    if (res.roomNumber) {
+      String(res.roomNumber)
+        .split(',')
+        .map((s) => s.trim().replace(/^rm_/, ''))
+        .filter(Boolean)
+        .forEach((n) => targetRoomNums.add(n));
+    }
+    const groupRoomsToDirty = (Array.isArray(res.allocatedRooms) && res.allocatedRooms.length > 0)
+      ? res.allocatedRooms
+      : (Array.isArray(res.configuredRooms) ? res.configuredRooms : []);
+    groupRoomsToDirty.forEach((ar) => {
+      if (!ar) return;
+      const arSt = String(ar.status || '').toLowerCase().replace(/[\s-]+/g, '_');
+      if (arSt === 'cancelled' || arSt === 'canceled' || arSt === 'no_show') return;
+      if (ar.roomId) targetRoomIds.add(String(ar.roomId).trim());
+      if (ar.id) targetRoomIds.add(String(ar.id).trim());
+      if (ar.roomNumber) targetRoomNums.add(String(ar.roomNumber).trim().replace(/^rm_/, ''));
+      if (ar.roomNum) targetRoomNums.add(String(ar.roomNum).trim().replace(/^rm_/, ''));
+    });
 
-      this.rooms = this.rooms.map(rm =>
-        isMatchingRm(rm) ? {
+    if (targetRoomIds.size > 0 || targetRoomNums.size > 0) {
+      const isMatchingRm = (rm) => {
+        const rmId = String(rm.id || '').trim();
+        const rmNum = String(rm.roomNumber || '').trim().replace(/^rm_/, '');
+        return (
+          (rmId && targetRoomIds.has(rmId)) ||
+          (rmNum && (targetRoomNums.has(rmNum) || targetRoomIds.has(rmNum) || targetRoomIds.has(`rm_${rmNum}`)))
+        );
+      };
+
+      const dirtyRooms = [];
+      this.rooms = this.rooms.map(rm => {
+        if (!isMatchingRm(rm)) return rm;
+        const updatedRm = {
           ...rm,
           status: 'dirty',
           operational: 'available',
@@ -3780,12 +3818,13 @@ class PMSStore {
           currentGuestName: null,
           notes: 'Turnaround required post check-out',
           updatedAt: nowIso
-        } : rm
-      );
-      const dirtyRoom = this.rooms.find(isMatchingRm);
-      if (dirtyRoom) {
+        };
+        dirtyRooms.push(updatedRm);
+        return updatedRm;
+      });
+      dirtyRooms.forEach((dirtyRoom) => {
         this.syncDocToFirestore('rooms', dirtyRoom.id, dirtyRoom);
-      }
+      });
     }
 
     // Mark folio as closed if zero balance
