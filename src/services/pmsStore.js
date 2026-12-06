@@ -3712,10 +3712,15 @@ class PMSStore {
     }
 
     // STRICT VALIDATION: PMS enforces folio settlement prior to departure!
-    if (res.balanceDue > 0) {
+    const linkedFolio = res.folioId ? this.folios[res.folioId] : null;
+    const rawBalance = linkedFolio && linkedFolio.balanceDue !== undefined
+      ? Number(linkedFolio.balanceDue)
+      : Number(res.balanceDue);
+    const effectiveBalance = Math.round((Number.isFinite(rawBalance) ? rawBalance : 0) * 100) / 100;
+    if (effectiveBalance >= 0.01) {
       return {
         success: false,
-        message: `Checkout blocked: Unpaid balance of ₹${Number(res.balanceDue).toFixed(2)} remaining. Settle folio first.`
+        message: `Checkout blocked: Unpaid balance of ₹${effectiveBalance.toFixed(2)} remaining. Settle folio first.`
       };
     }
 
