@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X, Printer, Send, Building } from 'lucide-react';
 import { getAccurateArrivalTime, normalizeDateStr, formatTimeToHhMm } from '../../services/dateUtils';
 import { pmsStore } from '../../services/pmsStore';
@@ -194,7 +195,7 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
     window.print();
   };
 
-  return (
+  return createPortal(
     <div className="modal-overlay printable-modal" onClick={onClose}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '760px' }}>
         {/* Actions Bar (hidden on print) */}
@@ -477,6 +478,7 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

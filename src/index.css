@@ -1269,6 +1269,7 @@ body.has-res-modal-open .tape-chart-container {
     display: none !important;
   }
 
+  body:has(> .printable-modal) #root,
   body:has(.printable-modal) .app-layout,
   body:has(.printable-modal) .main-wrapper,
   body:has(.printable-modal) .content-viewport,
@@ -1276,6 +1277,16 @@ body.has-res-modal-open .tape-chart-container {
     display: none !important;
     filter: none !important;
     -webkit-filter: none !important;
+  }
+
+  .app-container,
+  .reservations-viewport,
+  .reservations-viewport .pms-page-view,
+  .calendar-viewport,
+  .rates-viewport {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
   }
 
   .modal-overlay.printable-modal {
