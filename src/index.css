@@ -1321,9 +1321,16 @@ body.has-res-modal-open .tape-chart-container {
     border: none !important;
   }
 
+  .printable-document thead {
+    display: table-header-group;
+  }
+
+  .printable-document tfoot {
+    display: table-row-group;
+  }
+
   .printable-document tr,
-  .printable-document table,
-  .printable-document > div {
+  .printable-document .voucher-no-break {
     break-inside: avoid;
     page-break-inside: avoid;
   }

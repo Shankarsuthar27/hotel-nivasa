@@ -228,8 +228,7 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
         {/* Printable Voucher Body */}
         <div className="modal-body printable-document" style={{ padding: '2rem' }}>
           {/* Hotel Letterhead */}
-         {/* Hotel Letterhead */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #0f172a', paddingBottom: '1.25rem', marginBottom: '1.5rem', gap: '1rem' }}>
+          <div className="voucher-no-break" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #0f172a', paddingBottom: '1rem', marginBottom: '1.1rem', gap: '1rem' }}>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.5rem' }}>
               <img
                 src={hotelNivasaLogo}
@@ -378,7 +377,7 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
               {isGroupVoucher ? (
                 voucherRoomsList.map((vRm, vIdx) => (
                   <tr key={`v-row-${vIdx}`} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                    <td style={{ padding: '0.75rem' }}>
+                    <td style={{ padding: '0.55rem 0.65rem' }}>
                       <strong>Room Accommodation (SAC: 996311)</strong>
                       <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
                         {vRm.roomNumber ? `Room ${vRm.roomNumber}` : 'Room Unassigned'}
@@ -386,10 +385,10 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
                         {vRm.ratePlanCode ? ` (${vRm.ratePlanCode})` : ''}
                       </div>
                     </td>
-                    <td style={{ padding: '0.75rem', textAlign: 'center' }}>{nights}</td>
-                    <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(vRm.ratePerNight)}</td>
-                    <td style={{ padding: '0.75rem', textAlign: 'right' }}>₹{formatInr(vRm.taxTotal)}</td>
-                    <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: 700 }}>₹{formatInr(vRm.grossTotal)}</td>
+                    <td style={{ padding: '0.55rem 0.65rem', textAlign: 'center' }}>{nights}</td>
+                    <td style={{ padding: '0.55rem 0.65rem', textAlign: 'right' }}>₹{formatInr(vRm.ratePerNight)}</td>
+                    <td style={{ padding: '0.55rem 0.65rem', textAlign: 'right' }}>₹{formatInr(vRm.taxTotal)}</td>
+                    <td style={{ padding: '0.55rem 0.65rem', textAlign: 'right', fontWeight: 700 }}>₹{formatInr(vRm.grossTotal)}</td>
                   </tr>
                 ))
               ) : (
@@ -468,7 +467,7 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
           </table>
 
           {/* Hotel Policies & Verification */}
-          <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '1rem', fontSize: '0.74rem', color: '#64748b', lineHeight: 1.6 }}>
+          <div className="voucher-no-break" style={{ borderTop: '1px solid #e2e8f0', paddingTop: '0.85rem', fontSize: '0.74rem', color: '#64748b', lineHeight: 1.55 }}>
             <p><strong>Hotel Policies & Terms:</strong></p>
             <ul style={{ paddingLeft: '1.25rem' }}>
               <li>Government-issued photo identification (Aadhaar, Passport, or Driving License) is mandatory for all adults upon check-in.</li>
