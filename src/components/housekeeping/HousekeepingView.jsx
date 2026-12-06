@@ -619,7 +619,49 @@ export default function HousekeepingView({
           <span style={{ fontSize: '13px', fontWeight: 600 }}>
             {selectedRooms.size} room{selectedRooms.size > 1 ? 's' : ''} selected
           </span>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => {
+                const selectedList = rooms
+                  .filter((r) => selectedRooms.has(r.id))
+                  .sort((a, b) =>
+                    String(a.roomNumber || a.id).localeCompare(String(b.roomNumber || b.id), undefined, { numeric: true })
+                  );
+                const bookableRooms = selectedList.filter((r) => {
+                  const isOcc = reservations.some((res) => isResOccupyingRoom(res, r));
+                  const st = String(r.status || '').toLowerCase();
+                  return !isOcc && st !== 'dirty' && st !== 'maintenance' && st !== 'out_of_order';
+                });
+                if (bookableRooms.length === 0) {
+                  alert('Please select at least one Available (clean) room to create a reservation.');
+                  return;
+                }
+                const targetIds = bookableRooms.map((r) => r.id);
+                setSelectedRooms(new Set());
+                if (onNewReservation) {
+                  onNewReservation(targetIds.length === 1 ? targetIds[0] : targetIds);
+                } else {
+                  navigate('/reservations/create');
+                }
+              }}
+              style={{
+                backgroundColor: '#2563eb',
+                color: '#ffffff',
+                border: 'none',
+                padding: '6px 14px',
+                borderRadius: '8px',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px'
+              }}
+            >
+              <PlusCircle size={15} />
+              <span>Create Reservation ({selectedRooms.size})</span>
+            </button>
             <button
               type="button"
               onClick={() => handleBatchStatus('clean')}

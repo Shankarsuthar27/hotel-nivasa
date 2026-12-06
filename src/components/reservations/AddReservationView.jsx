@@ -399,20 +399,47 @@ export default function AddReservationView({
     roomTypes[0]?.id ||
     'rt_deluxe';
 
-  const [configuredRooms, setConfiguredRooms] = useState([
-    {
-      id: 1,
-      roomTypeId: defaultRoomTypeId,
-      ratePlanCode: '',
-      ratePlanName: '',
-      roomId: initialData?.room?.id || '',
-      roomNumber: initialData?.room?.roomNumber || '',
-      roomsCount: 1,
-      adults: 1,
-      children: 2,
-      rate: ''
+  const [configuredRooms, setConfiguredRooms] = useState(() => {
+    const prefillRooms = Array.isArray(initialData?.rooms) && initialData.rooms.length > 0
+      ? initialData.rooms
+      : (initialData?.room ? [initialData.room] : null);
+
+    if (prefillRooms && prefillRooms.length > 0) {
+      return prefillRooms.map((rm, idx) => {
+        const matchedRt = roomTypes.find((rt) => isMatchingRoomType(rm, rt.id, roomTypes))
+          || roomTypes.find((rt) => rt.id === rm.roomTypeId)
+          || roomTypes[0];
+        const rtId = matchedRt?.id || rm.roomTypeId || defaultRoomTypeId;
+        return {
+          id: idx + 1,
+          roomTypeId: rtId,
+          ratePlanCode: '',
+          ratePlanName: '',
+          roomId: rm.id || '',
+          roomNumber: rm.roomNumber || '',
+          roomsCount: 1,
+          adults: matchedRt?.baseAdults || 1,
+          children: matchedRt?.baseChildren ?? 0,
+          rate: ''
+        };
+      });
     }
-  ]);
+
+    return [
+      {
+        id: 1,
+        roomTypeId: defaultRoomTypeId,
+        ratePlanCode: '',
+        ratePlanName: '',
+        roomId: initialData?.room?.id || '',
+        roomNumber: initialData?.room?.roomNumber || '',
+        roomsCount: 1,
+        adults: 1,
+        children: 2,
+        rate: ''
+      }
+    ];
+  });
 
   const [activeDropdown, setActiveDropdown] = useState(null); // `${rm.id}-roomType` | `${rm.id}-ratePlan` | `${rm.id}-roomNo`
 

@@ -745,9 +745,18 @@ export default function App() {
               roomTypes={state.roomTypes}
               reservations={state.reservations}
               onUpdateStatus={handleUpdateRoomStatus}
-              onNewReservation={(roomId) => {
-                if (roomId) {
-                  const room = state.rooms.find(r => r.id === roomId || r.roomNumber === roomId);
+              onNewReservation={(roomIdOrIds) => {
+                if (Array.isArray(roomIdOrIds) && roomIdOrIds.length > 0) {
+                  const matchedRooms = roomIdOrIds
+                    .map((rid) => state.rooms.find((r) => r.id === rid || r.roomNumber === rid))
+                    .filter(Boolean);
+                  if (matchedRooms.length === 1) {
+                    setSlotPrefillData({ room: matchedRooms[0], roomId: matchedRooms[0].id });
+                  } else if (matchedRooms.length > 1) {
+                    setSlotPrefillData({ rooms: matchedRooms, room: matchedRooms[0], roomId: matchedRooms[0].id });
+                  }
+                } else if (roomIdOrIds) {
+                  const room = state.rooms.find(r => r.id === roomIdOrIds || r.roomNumber === roomIdOrIds);
                   if (room) setSlotPrefillData({ room, roomId: room.id });
                 }
                 navigate('/reservations/create');
