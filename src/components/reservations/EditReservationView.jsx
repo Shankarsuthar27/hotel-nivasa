@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import './edit-reservation.css';
+
+const STANDARD_ID_TYPES = ['Aadhaar Card', 'Passport', 'Driving License', 'Voter ID'];
 import {
   ArrowLeft,
   Home,
@@ -163,11 +165,18 @@ export default function EditReservationView({
 
   // Editable Form State: Guest Details (loads only real data, without automatic fake filler values)
   const [guestForm, setGuestForm] = useState(() => extractGuestForm(reservation));
+  const [isManualGuestIdType, setIsManualGuestIdType] = useState(() => {
+    const initialType = extractGuestForm(reservation).idType;
+    return Boolean(initialType && !STANDARD_ID_TYPES.includes(initialType));
+  });
+  const [isManualSharerIdType, setIsManualSharerIdType] = useState(false);
 
   // Sync form state whenever active reservation changes
   useEffect(() => {
     if (reservation?.id) {
-      setGuestForm(extractGuestForm(reservation));
+      const nextGuest = extractGuestForm(reservation);
+      setGuestForm(nextGuest);
+      setIsManualGuestIdType(Boolean(nextGuest.idType && !STANDARD_ID_TYPES.includes(nextGuest.idType)));
     }
   }, [reservation?.id, reservation?.bookingReference]);
 
@@ -482,6 +491,7 @@ export default function EditReservationView({
         idDocumentName: target.idDocumentName || '',
         idStoragePath: target.idStoragePath || ''
       });
+      setIsManualSharerIdType(Boolean(target.idType && !STANDARD_ID_TYPES.includes(target.idType)));
     }
   };
 
@@ -2756,15 +2766,42 @@ export default function EditReservationView({
                           <label>ID Type</label>
                           <select
                             className="edit-res-select"
-                            value={sharerForm.idType}
-                            onChange={(e) => setSharerForm({ ...sharerForm, idType: e.target.value })}
+                            value={
+                              isManualSharerIdType || (sharerForm.idType && !STANDARD_ID_TYPES.includes(sharerForm.idType))
+                                ? 'OTHER'
+                                : sharerForm.idType
+                            }
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              if (val === 'OTHER') {
+                                setIsManualSharerIdType(true);
+                                setSharerForm({
+                                  ...sharerForm,
+                                  idType: STANDARD_ID_TYPES.includes(sharerForm.idType) ? '' : sharerForm.idType
+                                });
+                              } else {
+                                setIsManualSharerIdType(false);
+                                setSharerForm({ ...sharerForm, idType: val });
+                              }
+                            }}
                           >
                             <option value="">-Select-</option>
                             <option value="Aadhaar Card">Aadhaar Card</option>
                             <option value="Passport">Passport</option>
                             <option value="Driving License">Driving License</option>
                             <option value="Voter ID">Voter ID</option>
+                            <option value="OTHER">Other (Manual)</option>
                           </select>
+                          {(isManualSharerIdType || (sharerForm.idType && !STANDARD_ID_TYPES.includes(sharerForm.idType))) && (
+                            <input
+                              type="text"
+                              className="edit-res-input"
+                              style={{ marginTop: '0.45rem' }}
+                              placeholder="Type manual ID (e.g. PAN Card, Student ID)"
+                              value={sharerForm.idType}
+                              onChange={(e) => setSharerForm({ ...sharerForm, idType: e.target.value })}
+                            />
+                          )}
                         </div>
                       </div>
 
@@ -3424,15 +3461,44 @@ export default function EditReservationView({
                         <label>ID Type</label>
                         <select
                           className="edit-res-select"
-                          value={guestForm.idType}
+                          value={
+                            isManualGuestIdType || (guestForm.idType && !STANDARD_ID_TYPES.includes(guestForm.idType))
+                              ? 'OTHER'
+                              : guestForm.idType
+                          }
                           disabled={isLocked}
-                          onChange={(e) => setGuestForm({ ...guestForm, idType: e.target.value })}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === 'OTHER') {
+                              setIsManualGuestIdType(true);
+                              setGuestForm({
+                                ...guestForm,
+                                idType: STANDARD_ID_TYPES.includes(guestForm.idType) ? '' : guestForm.idType
+                              });
+                            } else {
+                              setIsManualGuestIdType(false);
+                              setGuestForm({ ...guestForm, idType: val });
+                            }
+                          }}
                         >
                           <option value="Aadhaar Card">Aadhaar Card</option>
                           <option value="Passport">Passport</option>
                           <option value="Driving License">Driving License</option>
                           <option value="Voter ID">Voter ID</option>
+                          <option value="OTHER">Other (Manual)</option>
                         </select>
+                        {(isManualGuestIdType || (guestForm.idType && !STANDARD_ID_TYPES.includes(guestForm.idType))) && (
+                          <input
+                            type="text"
+                            className="edit-res-input"
+                            style={{ marginTop: '0.45rem' }}
+                            placeholder="Type manual ID (e.g. PAN Card, Student ID)"
+                            value={guestForm.idType}
+                            disabled={isLocked}
+                            readOnly={isLocked}
+                            onChange={(e) => setGuestForm({ ...guestForm, idType: e.target.value })}
+                          />
+                        )}
                       </div>
                     </div>
 
