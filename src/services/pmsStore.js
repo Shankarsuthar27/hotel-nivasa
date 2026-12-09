@@ -67,8 +67,8 @@ class PMSStore {
     // 1. Instant local load (auth session & baseline memory state)
     this.load();
 
-    // 2. Skip property-level Firestore sync while signed in as Platform Super Admin
-    if (!isSuperAdminSession) {
+    // 2. Only start property-level Firestore sync when authenticated as hotel staff (never on /login or Super Admin)
+    if (this.isAuthenticated && !isSuperAdminSession) {
       this.fetchRoomsAndRoomTypesFromFirebase();
       this.initFirebaseSync();
     }
@@ -1344,7 +1344,7 @@ class PMSStore {
   }
 
   async initFirebaseSync() {
-    if (isFirebaseAuthEnabled && !getFirebaseAuth()?.currentUser) {
+    if (!this.isAuthenticated || (isFirebaseAuthEnabled && !getFirebaseAuth()?.currentUser)) {
       return;
     }
     try {
@@ -2051,7 +2051,7 @@ class PMSStore {
   }
 
   async fetchRoomsAndRoomTypesFromFirebase() {
-    if (!db) return;
+    if (!db || !this.isAuthenticated || (isFirebaseAuthEnabled && !getFirebaseAuth()?.currentUser)) return;
     try {
       console.info('🔥 [Firebase Database] Fetching all room types and rooms directly from Firebase...');
       const [rtSnap, rmSnap] = await Promise.all([
@@ -2531,7 +2531,7 @@ class PMSStore {
   }
 
   async purgeObsoleteRoomsAndTypesFromCloud() {
-    if (!db) return;
+    if (!db || !this.isAuthenticated || (isFirebaseAuthEnabled && !getFirebaseAuth()?.currentUser)) return;
     try {
       console.info('🔥 [Firebase Cloud] Checking and purging obsolete room types and non-canonical rooms...');
       const batch = writeBatch(db);

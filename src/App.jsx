@@ -190,6 +190,7 @@ export default function App() {
         if (isSa) {
           pmsStore.stopFirebaseSync();
         } else {
+          pmsStore.fetchRoomsAndRoomTypesFromFirebase();
           pmsStore.initFirebaseSync();
         }
       }
@@ -228,6 +229,7 @@ export default function App() {
       showToast(loginRes?.error || 'Account access restricted.', 'error');
       return;
     }
+    pmsStore.fetchRoomsAndRoomTypesFromFirebase();
     pmsStore.initFirebaseSync();
     const activeProfile = loginRes.user || staffProfile;
     showToast(`👋 Welcome back, ${activeProfile.name || 'Staff'}! Terminal active.`, 'success');
