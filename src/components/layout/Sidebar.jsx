@@ -15,8 +15,8 @@ import {
   ShieldCheck,
   ChevronDown,
   ChevronUp,
-  History,
-  Globe
+  History
+  // Globe (temporarily unused while Website Bookings is hidden)
 } from 'lucide-react';
 import { canAccessRoute } from '../../utils/permissions';
 
@@ -73,12 +73,13 @@ export default function Sidebar({
       icon: CalendarCheck2,
       badge: counts?.reservations > 0 ? counts.reservations : null
     },
-    {
-      id: 'websitebookings',
-      label: 'Website Bookings',
-      icon: Globe,
-      badge: counts?.websiteBookings > 0 ? counts.websiteBookings : null
-    },
+    // Temporarily hidden:
+    // {
+    //   id: 'websitebookings',
+    //   label: 'Website Bookings',
+    //   icon: Globe,
+    //   badge: counts?.websiteBookings > 0 ? counts.websiteBookings : null
+    // },
     {
       id: 'calendar',
       label: 'Calendar View',
