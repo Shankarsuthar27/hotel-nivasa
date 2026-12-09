@@ -25,7 +25,7 @@ export const firebaseConfig = {
 
 export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 export const isFirebaseAuthEnabled =
-  isFirebaseConfigured && String(env.VITE_ENABLE_FIREBASE_AUTH || '').toLowerCase() === 'true';
+  isFirebaseConfigured && String(env.VITE_ENABLE_FIREBASE_AUTH || 'true').toLowerCase() !== 'false';
 
 if (!isFirebaseConfigured && typeof console !== 'undefined') {
   console.warn('[Firebase] Missing VITE_FIREBASE_* environment variables in .env. Running in local offline mode.');
