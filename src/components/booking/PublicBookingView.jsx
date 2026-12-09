@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Building2, Calendar, Users, BedDouble, CheckCircle2, Phone, Mail, MapPin, Loader2, AlertCircle } from 'lucide-react';
+import { Building2, Calendar, Users, BedDouble, CheckCircle2, Phone, Mail, MapPin, AlertCircle } from 'lucide-react';
+import { FadeArc } from '../ui/FadeArc';
 import { firebaseConfig } from '../../services/firebase';
 import { getTodayIsoDate, getNextDayIsoDate } from '../../services/dateUtils';
 
@@ -144,9 +145,9 @@ export default function PublicBookingView({ propertyId = '' }) {
 
   if (isLoading) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', color: '#475569', gap: '8px', fontWeight: 600 }}>
-        <Loader2 size={18} className="animate-spin" />
-        <span>Loading hotel booking engine...</span>
+      <div style={{ width: '100%', flex: 1, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: '0.75rem', alignItems: 'center', justifyContent: 'center', background: '#f8fafc' }}>
+        <FadeArc size={44} color="#2563eb" />
+        <span style={{ fontSize: '0.88rem', fontWeight: 600, color: '#475569' }}>Loading hotel booking engine...</span>
       </div>
     );
   }

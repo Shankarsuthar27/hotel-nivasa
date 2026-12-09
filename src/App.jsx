@@ -33,6 +33,7 @@ import WebsiteBookingsView from './components/booking/WebsiteBookingsView';
 import ToastNotification from './components/common/ToastNotification';
 import AccessDeniedView from './components/common/AccessDeniedView';
 import GlobalTooltip from './components/common/GlobalTooltip';
+import { FadeArc } from './components/ui/FadeArc';
 
 import { pmsStore } from './services/pmsStore';
 import { useRouter, navigate, ROUTES } from './services/router';
@@ -522,8 +523,9 @@ export default function App() {
       {activeTab === 'public-booking' ? (
         <PublicBookingView propertyId={router.params?.propertyId || ''} />
       ) : authInitializing ? (
-        <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', color: '#475569', fontWeight: 600 }}>
-          Verifying session...
+        <div style={{ width: '100%', flex: 1, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: '0.75rem', alignItems: 'center', justifyContent: 'center', background: '#f8fafc' }}>
+          <FadeArc size={44} color="#2563eb" />
+          <span style={{ fontSize: '0.88rem', fontWeight: 600, color: '#475569' }}>Verifying session...</span>
         </div>
       ) : (!state.isAuthenticated || !state.currentUser || (firebaseUser === null && (isFirebaseAuthEnabled || localStorage.getItem('pms_auth_verified') !== 'true'))) && activeTab !== 'accept-invite' ? (
         <LoginView onLoginSuccess={handleLoginSuccess} teamMembers={state.teamMembers} />

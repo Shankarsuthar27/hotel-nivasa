@@ -1892,7 +1892,7 @@ export default function EditReservationView({
             </span>
           </div>
 
-          <div className="edit-res-guest-title-col">ex
+          <div className="edit-res-guest-title-col">
             <div className="edit-res-name-badge-row">
               <span
                 className="edit-res-guest-name"
