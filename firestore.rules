@@ -56,11 +56,26 @@ service cloud.firestore {
         );
     }
 
+    function tenantOwnerMatches(propertyId) {
+      let tenantPath = /databases/$(database)/documents/saasTenants/$(propertyId);
+      return isSignedIn()
+        && userEmail() != ''
+        && exists(tenantPath)
+        && (
+          get(tenantPath).data.ownerEmail.lower() == userEmail().lower()
+          || (
+            userEmail().matches('.*@client\\.hotelpms\\.pro$')
+            && get(tenantPath).data.ownerLoginId.split('@')[0].lower().replace('[^a-z0-9._-]', '_')
+              == userEmail().split('@')[0].lower().replace('[^a-z0-9._-]', '_')
+          )
+        );
+    }
+
     function isActiveStaff(propertyId) {
       return (
         hasStaffProfile(propertyId)
         && (!('status' in staffData(propertyId)) || staffData(propertyId).status == 'ACTIVE')
-      ) || isActiveSaasUser(propertyId);
+      ) || isActiveSaasUser(propertyId) || tenantOwnerMatches(propertyId);
     }
 
     function isOwner(propertyId) {
@@ -71,7 +86,7 @@ service cloud.firestore {
       ) || (
         isActiveSaasUser(propertyId)
         && (get(saasUserPath()).data.role == 'Owner' || get(saasUserPath()).data.permissions.allowAll == true)
-      );
+      ) || tenantOwnerMatches(propertyId);
     }
 
     // Legacy primary property (prop_astha_01) staff verification:
