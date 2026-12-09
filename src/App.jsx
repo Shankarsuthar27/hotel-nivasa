@@ -37,7 +37,12 @@ import { pmsStore } from './services/pmsStore';
 import { useRouter, navigate, ROUTES } from './services/router';
 import { createReservationViaApi } from './services/reservationApi';
 import { isFirebaseAuthEnabled } from './services/firebase';
-import { logoutStaff, subscribeToStaffAuth } from './services/firebaseAuth';
+import {
+  logoutStaff,
+  subscribeToStaffAuth,
+  getCurrentStaff,
+  getIsStaffLoginInProgress
+} from './services/firebaseAuth';
 import { canAccessRoute, getFirstAllowedTab, hasPermission } from './utils/permissions';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 
@@ -177,8 +182,8 @@ export default function App() {
     const unsubscribeAuth = subscribeToStaffAuth((fbUser) => {
       setFirebaseUser(fbUser || null);
       setAuthInitializing(false);
-      if (fbUser && !pmsStore.isAuthenticated) {
-        // Clear lingering Firebase Auth / anonymous session so refresh never auto-logs into a ghost "Staff Member"
+      if (fbUser && !pmsStore.isAuthenticated && !getIsStaffLoginInProgress()) {
+        // Clear lingering Firebase Auth / anonymous session on page load, NEVER while a login is in progress
         logoutStaff();
       } else if (fbUser && pmsStore.isAuthenticated) {
         const isSa = Boolean(pmsStore.currentUser?.isSuperAdmin || pmsStore.currentUser?.role === 'Super Admin');
@@ -196,6 +201,10 @@ export default function App() {
 
   // Staff Sign In / Sign Out Handlers
   const handleLoginSuccess = (staffProfile) => {
+    const activeFbUser = getCurrentStaff();
+    if (activeFbUser) {
+      setFirebaseUser(activeFbUser);
+    }
     try {
       localStorage.setItem('pms_auth_verified', 'true');
     } catch (_) {}
@@ -219,6 +228,7 @@ export default function App() {
       showToast(loginRes?.error || 'Account access restricted.', 'error');
       return;
     }
+    pmsStore.initFirebaseSync();
     const activeProfile = loginRes.user || staffProfile;
     showToast(`👋 Welcome back, ${activeProfile.name || 'Staff'}! Terminal active.`, 'success');
 
@@ -239,7 +249,9 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    pmsStore.stopFirebaseSync();
     await logoutStaff();
+    setFirebaseUser(null);
     pmsStore.logoutUser();
     try {
       localStorage.setItem('pms_is_authenticated', 'false');

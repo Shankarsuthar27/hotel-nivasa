@@ -20,6 +20,11 @@ export const SUPER_ADMIN_ID = 'SUPER-ADMIN';
 export const SUPER_ADMIN_EMAIL = 'superadmin@hotelpms.pro';
 const DEFAULT_SUPER_ADMIN_PASS = 'SuperAdmin@123';
 
+let isStaffLoginInProgress = false;
+export function getIsStaffLoginInProgress() {
+  return isStaffLoginInProgress;
+}
+
 function encodeSaasKey(raw) {
   return String(raw || '')
     .trim()
@@ -344,6 +349,15 @@ export async function createStaffAccount({
  * - Live Firebase Auth + verified local fallback
  */
 export async function loginStaff(idOrEmail, password, teamMembers = []) {
+  isStaffLoginInProgress = true;
+  try {
+    return await performLoginStaff(idOrEmail, password, teamMembers);
+  } finally {
+    isStaffLoginInProgress = false;
+  }
+}
+
+async function performLoginStaff(idOrEmail, password, teamMembers = []) {
   const rawIdentifier = String(idOrEmail || '').trim();
   const cleanIdentifier = rawIdentifier.toLowerCase();
   const cleanPass = String(password || '').trim();
