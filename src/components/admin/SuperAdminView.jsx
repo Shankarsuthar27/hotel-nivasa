@@ -19,13 +19,15 @@ import {
   Sparkles,
   Users,
   Globe,
-  ExternalLink
+  ExternalLink,
+  Trash2
 } from 'lucide-react';
 import {
   listSaasTenants,
   createSaasTenant,
   updateSaasTenantSubscription,
   resetSaasTenantOwnerPassword,
+  deleteSaasTenant,
   generateTempPassword
 } from '../../services/firebaseAuth';
 
@@ -63,6 +65,10 @@ export default function SuperAdminView({ currentUser, firebaseUser, onLogout, sh
   // Reset Password Modal
   const [resetTarget, setResetTarget] = useState(null);
   const [newPassword, setNewPassword] = useState('');
+
+  // Delete Hotel Modal
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Edit Subscription Modal
   const [editTarget, setEditTarget] = useState(null);
@@ -260,6 +266,20 @@ export default function SuperAdminView({ currentUser, firebaseUser, onLogout, sh
     if (showToast) showToast(`Updated password for ${resetTarget.name} (${resetTarget.ownerLoginId}).`, 'success');
     setResetTarget(null);
     setNewPassword('');
+  };
+
+  const handleConfirmDeleteHotel = async () => {
+    if (!deleteTarget || isDeleting) return;
+    setIsDeleting(true);
+    const res = await deleteSaasTenant(deleteTarget.id);
+    setIsDeleting(false);
+    if (!res.success) {
+      if (showToast) showToast(res.error || 'Could not delete hotel.', 'error');
+      return;
+    }
+    if (showToast) showToast(`Deleted hotel "${deleteTarget.name}".`, 'success');
+    setDeleteTarget(null);
+    await loadTenants();
   };
 
   return (
@@ -858,6 +878,29 @@ export default function SuperAdminView({ currentUser, firebaseUser, onLogout, sh
                           >
                             {isGood ? 'Suspend' : 'Activate'}
                           </button>
+                          {t.id !== 'prop_astha_01' && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(t)}
+                              title={`Delete ${t.name}`}
+                              style={{
+                                padding: '5px 9px',
+                                borderRadius: '7px',
+                                border: '1px solid #fecaca',
+                                backgroundColor: '#fff1f2',
+                                color: '#dc2626',
+                                fontSize: '0.76rem',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px'
+                              }}
+                            >
+                              <Trash2 size={12} />
+                              <span>Delete</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1566,6 +1609,103 @@ export default function SuperAdminView({ currentUser, firebaseUser, onLogout, sh
                   Done
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Hotel Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10001,
+            padding: '1rem'
+          }}
+          onClick={() => !isDeleting && setDeleteTarget(null)}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              border: '1px solid #fecaca',
+              width: '100%',
+              maxWidth: '420px',
+              padding: '1.35rem',
+              boxShadow: '0 20px 45px rgba(15, 23, 42, 0.22)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.6rem' }}>
+              <div
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '10px',
+                  backgroundColor: '#fee2e2',
+                  color: '#dc2626',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <Trash2 size={18} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>
+                  Delete Hotel?
+                </h3>
+                <p style={{ margin: '2px 0 0', fontSize: '0.76rem', color: '#64748b' }}>
+                  {deleteTarget.name} (<span style={{ fontFamily: 'monospace' }}>{deleteTarget.id}</span>)
+                </p>
+              </div>
+            </div>
+            <p style={{ margin: '0 0 1.15rem', fontSize: '0.83rem', color: '#475569', lineHeight: 1.5 }}>
+              This will permanently remove <strong>{deleteTarget.name}</strong>, its login credentials, domain mapping, and all hotel PMS data. This action cannot be undone.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setDeleteTarget(null)}
+                style={{
+                  padding: '0.5rem 0.95rem',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  color: '#334155',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: isDeleting ? 'not-allowed' : 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleConfirmDeleteHotel}
+                style={{
+                  padding: '0.5rem 1.05rem',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: isDeleting ? 'not-allowed' : 'pointer',
+                  opacity: isDeleting ? 0.7 : 1
+                }}
+              >
+                {isDeleting ? 'Deleting...' : 'Delete Hotel'}
+              </button>
             </div>
           </div>
         </div>

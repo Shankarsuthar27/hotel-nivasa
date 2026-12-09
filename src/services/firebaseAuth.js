@@ -11,7 +11,7 @@ import {
   EmailAuthProvider,
   reauthenticateWithCredential
 } from 'firebase/auth';
-import { collection, doc, getDoc, getDocs, getDocsFromServer, limit, query, setDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromServer, limit, query, setDoc, where } from 'firebase/firestore';
 import { db, firebaseConfig, getFirebaseAuth, isFirebaseAuthEnabled } from './firebase';
 import { initialTaxRules } from '../data/initialPmsData';
 
@@ -1157,4 +1157,77 @@ export async function resetSaasTenantOwnerPassword(propertyId, loginId, newPassw
     await setDoc(doc(db, 'properties', propertyId, 'teamMembers', userData.uid), { passwordSalt, passwordHash, updatedAt: nowIso }, { merge: true });
   }
   return { success: true };
+}
+
+export async function deleteSaasTenant(propertyId) {
+  if (!db || !propertyId) return { success: false, error: 'Invalid property ID.' };
+  const cleanId = String(propertyId).trim();
+  if (cleanId === 'prop_astha_01') {
+    return { success: false, error: 'Primary legacy hotel (prop_astha_01) cannot be deleted.' };
+  }
+
+  try {
+    const tenantRef = doc(db, 'saasTenants', cleanId);
+    const tenantSnap = await getDoc(tenantRef);
+    const tenantData = tenantSnap.exists() ? (tenantSnap.data() || {}) : {};
+
+    // 1. Remove domain mapping if present
+    if (tenantData.websiteDomain) {
+      try {
+        await deleteDoc(doc(db, 'saasDomains', String(tenantData.websiteDomain).trim().toLowerCase()));
+      } catch (_) {}
+    }
+
+    // 2. Remove all saasUsers entries belonging to this property
+    try {
+      const usersSnap = await getDocs(
+        query(collection(db, 'saasUsers'), where('propertyId', '==', cleanId))
+      );
+      await Promise.all(usersSnap.docs.map((d) => deleteDoc(d.ref)));
+    } catch (_) {}
+    if (tenantData.ownerLoginId) {
+      try {
+        await deleteDoc(doc(db, 'saasUsers', encodeSaasKey(tenantData.ownerLoginId)));
+      } catch (_) {}
+    }
+
+    // 3. Remove subcollection docs under properties/{propertyId}
+    const subcollections = [
+      'rooms',
+      'roomTypes',
+      'reservations',
+      'folios',
+      'ratePlans',
+      'mealPlans',
+      'teamMembers',
+      'staff',
+      'guests',
+      'nightAudits',
+      'auditTrail',
+      'cleaningHistory',
+      'taxRules',
+      'serviceCharges',
+      'settings',
+      'metadata',
+      'rateMatrix'
+    ];
+    for (const sub of subcollections) {
+      try {
+        const subSnap = await getDocs(collection(db, 'properties', cleanId, sub));
+        if (!subSnap.empty) {
+          await Promise.all(subSnap.docs.map((d) => deleteDoc(d.ref)));
+        }
+      } catch (_) {}
+    }
+
+    // 4. Delete property & tenant directory records
+    await Promise.all([
+      deleteDoc(doc(db, 'properties', cleanId)).catch(() => {}),
+      deleteDoc(tenantRef)
+    ]);
+
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Failed to delete hotel.' };
+  }
 }

@@ -443,7 +443,7 @@ export default function ProfileView({
                 <div>
                   <div style={{ fontSize: '12px', color: '#64748b' }}>Property Name</div>
                   <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
-                    {property?.name || 'HOTEL NIVASA'}
+                    {property?.name || (isLegacyProp ? 'HOTEL NIVASA' : '—')}
                   </div>
                 </div>
               </div>
@@ -479,7 +479,7 @@ export default function ProfileView({
                 <div>
                   <div style={{ fontSize: '12px', color: '#64748b' }}>Phone Number</div>
                   <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
-                    {property?.phone || '+917023318111'}
+                    {property?.phone || (isLegacyProp ? '+917023318111' : '—')}
                   </div>
                 </div>
               </div>
