@@ -20,8 +20,8 @@ import {
 } from 'lucide-react';
 import { changeUserPassword } from '../../services/firebaseAuth';
 
-function formatJoinedDate(dateStr) {
-  if (!dateStr) return 'Joined on 22 Jul 2026';
+function formatJoinedDate(dateStr, isLegacy = true) {
+  if (!dateStr) return isLegacy ? 'Joined on 22 Jul 2026' : 'Active Account';
   const d = new Date(dateStr);
   if (isNaN(d.getTime())) return `Joined on ${dateStr}`;
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -43,13 +43,14 @@ export default function ProfileView({
   onSaveProfile,
   onShowToast
 }) {
+  const isLegacyProp = !property?.id || property.id === 'prop_astha_01';
   const resolvedName =
-    currentUser?.name === 'Astha India'
+    isLegacyProp && currentUser?.name === 'Astha India'
       ? (property?.name || 'HOTEL NIVASA')
-      : (currentUser?.name || property?.name || 'HOTEL NIVASA');
-  const rawEmail = currentUser?.email || property?.email || 'info@hotelnivasa.com';
+      : (currentUser?.name || property?.name || (isLegacyProp ? 'HOTEL NIVASA' : 'Owner'));
+  const rawEmail = currentUser?.email || property?.email || (isLegacyProp ? 'info@hotelnivasa.com' : '');
   const resolvedEmail =
-    rawEmail === 'owner@hotelastha.com' || rawEmail === 'owner@hotelnivasa.com'
+    isLegacyProp && (rawEmail === 'owner@hotelastha.com' || rawEmail === 'owner@hotelnivasa.com')
       ? 'info@hotelnivasa.com'
       : rawEmail;
   const resolvedRole = currentUser?.role === 'Owner' ? 'Primary Owner' : (currentUser?.role || 'Staff');
@@ -323,7 +324,7 @@ export default function ProfileView({
                 </div>
                 <div>
                   <div style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a' }}>
-                    {formatJoinedDate(currentUser?.createdAt)}
+                    {formatJoinedDate(currentUser?.createdAt || property?.createdAt, isLegacyProp)}
                   </div>
                   <div style={{ fontSize: '11.5px', color: '#64748b' }}>Member Since</div>
                 </div>

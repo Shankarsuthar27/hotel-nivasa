@@ -17,6 +17,10 @@
     ],
     "rewrites": [
       {
+        "source": "/api/websiteBooking",
+        "function": "websiteBooking"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

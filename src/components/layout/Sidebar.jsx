@@ -42,15 +42,22 @@ export default function Sidebar({
     }
   }, [activeTab]);
 
-  const propertyName = (property?.name === 'HOTEL ASTHA' || property?.name === 'Hotel Astha' || !property?.name) ? 'HOTEL NIVASA' : property.name;
-  const propertyTagline = (property?.tagline === 'HOTEL ASTHA' || property?.tagline === 'Hotel Astha' || !property?.tagline) ? 'HOTEL NIVASA' : property.tagline;
-  const propertyInitials = (property?.initials === 'HA' || property?.initials === 'AI' || !property?.initials) ? 'HN' : property.initials;
+  const isLegacyProp = !property?.id || property.id === 'prop_astha_01';
+  const propertyName = isLegacyProp
+    ? ((property?.name === 'HOTEL ASTHA' || property?.name === 'Hotel Astha' || !property?.name) ? 'HOTEL NIVASA' : property.name)
+    : (property?.name || 'My Hotel');
+  const propertyTagline = isLegacyProp
+    ? ((property?.tagline === 'HOTEL ASTHA' || property?.tagline === 'Hotel Astha' || !property?.tagline) ? 'HOTEL NIVASA' : property.tagline)
+    : (property?.tagline || property?.name || 'My Hotel');
+  const propertyInitials = isLegacyProp
+    ? ((property?.initials === 'HA' || property?.initials === 'AI' || !property?.initials) ? 'HN' : property.initials)
+    : (property?.initials || 'HT');
   const propertyLogo = property?.organizationIcon || property?.logo || null;
 
   const activeUser = currentUser || property?.userProfile || {
-    name: 'HOTEL NIVASA',
+    name: propertyName,
     role: 'Owner',
-    initials: 'HN'
+    initials: propertyInitials
   };
 
   const navItems = [

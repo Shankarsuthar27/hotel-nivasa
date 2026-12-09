@@ -296,7 +296,7 @@ export default function EditReservationView({
       try {
         setIsUploadingId(true);
         const res = await uploadGuestIdDocument(
-          'prop_astha_01',
+          property?.id || pmsStore?.propertyId || 'prop_astha_01',
           currentRes.id || 'res_guest',
           file,
           guestIndex === 'primary' ? (guestForm.idType || 'kyc') : 'kyc'
@@ -505,7 +505,7 @@ export default function EditReservationView({
       try {
         setIsUploadingSharerId(true);
         const res = await uploadGuestIdDocument(
-          'prop_astha_01',
+          property?.id || pmsStore?.propertyId || 'prop_astha_01',
           currentRes.id || 'res_guest',
           file,
           sharerForm.idType || 'kyc'
@@ -3963,7 +3963,7 @@ export default function EditReservationView({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                               <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 500 }}>Affected dates:</span>
                               {item.affectedDates.map(d => (
-                                <span key={d} className="audit-affected-tag">{d}</span>
+                                <span key={d} className="audit-affected-tag">{formatDmyDate(d)}</span>
                               ))}
                             </div>
                           )}
@@ -3982,7 +3982,7 @@ export default function EditReservationView({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                               <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 500 }}>Affected dates:</span>
                               {item.affectedDates.map(d => (
-                                <span key={d} className="audit-affected-tag">{d}</span>
+                                <span key={d} className="audit-affected-tag">{formatDmyDate(d)}</span>
                               ))}
                             </div>
                           )}
@@ -4001,7 +4001,7 @@ export default function EditReservationView({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                               <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 500 }}>Affected dates:</span>
                               {item.affectedDates.map(d => (
-                                <span key={d} className="audit-affected-tag">{d}</span>
+                                <span key={d} className="audit-affected-tag">{formatDmyDate(d)}</span>
                               ))}
                             </div>
                           )}
@@ -4038,7 +4038,7 @@ export default function EditReservationView({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                               <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 500 }}>Check-out date:</span>
                               {item.affectedDates.map(d => (
-                                <span key={d} className="audit-affected-tag">{d}</span>
+                                <span key={d} className="audit-affected-tag">{formatDmyDate(d)}</span>
                               ))}
                             </div>
                           )}
@@ -4062,7 +4062,7 @@ export default function EditReservationView({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                               <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 500 }}>Affected dates:</span>
                               {item.affectedDates.map(d => (
-                                <span key={d} className="audit-affected-tag">{d}</span>
+                                <span key={d} className="audit-affected-tag">{formatDmyDate(d)}</span>
                               ))}
                             </div>
                           )}
@@ -4087,7 +4087,7 @@ export default function EditReservationView({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                               <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 500 }}>Affected dates:</span>
                               {item.affectedDates.map(d => (
-                                <span key={d} className="audit-affected-tag">{d}</span>
+                                <span key={d} className="audit-affected-tag">{formatDmyDate(d)}</span>
                               ))}
                             </div>
                           )}
@@ -4106,7 +4106,7 @@ export default function EditReservationView({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                               <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 500 }}>Affected dates:</span>
                               {item.affectedDates.map(d => (
-                                <span key={d} className="audit-affected-tag">{d}</span>
+                                <span key={d} className="audit-affected-tag">{formatDmyDate(d)}</span>
                               ))}
                             </div>
                           )}
@@ -4176,7 +4176,7 @@ export default function EditReservationView({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.15rem' }}>
                               <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 500 }}>Affected dates:</span>
                               {item.affectedDates.map(d => (
-                                <span key={d} className="audit-affected-tag">{d}</span>
+                                <span key={d} className="audit-affected-tag">{formatDmyDate(d)}</span>
                               ))}
                             </div>
                           )}
@@ -4194,7 +4194,7 @@ export default function EditReservationView({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                               <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 500 }}>Affected dates:</span>
                               {item.affectedDates.map(d => (
-                                <span key={d} className="audit-affected-tag">{d}</span>
+                                <span key={d} className="audit-affected-tag">{formatDmyDate(d)}</span>
                               ))}
                             </div>
                           )}
@@ -4213,7 +4213,7 @@ export default function EditReservationView({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                               <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 500 }}>Affected dates:</span>
                               {item.affectedDates.map(d => (
-                                <span key={d} className="audit-affected-tag">{d}</span>
+                                <span key={d} className="audit-affected-tag">{formatDmyDate(d)}</span>
                               ))}
                             </div>
                           )}
@@ -4227,7 +4227,7 @@ export default function EditReservationView({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.35rem' }}>
                               <span style={{ color: '#64748b', fontSize: '0.75rem', fontWeight: 500 }}>Affected dates:</span>
                               {item.affectedDates.map(d => (
-                                <span key={d} className="audit-affected-tag">{d}</span>
+                                <span key={d} className="audit-affected-tag">{formatDmyDate(d)}</span>
                               ))}
                             </div>
                           )}

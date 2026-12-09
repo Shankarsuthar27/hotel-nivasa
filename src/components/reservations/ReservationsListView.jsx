@@ -60,6 +60,7 @@ export default function ReservationsListView({
   onPageChange
 }) {
   const [openMenuId, setOpenMenuId] = useState(null);
+  const [openMenuUpwards, setOpenMenuUpwards] = useState(false);
   const [showPrintSubmenu, setShowPrintSubmenu] = useState(false);
   const menuRef = useRef(null);
 
@@ -189,7 +190,7 @@ export default function ReservationsListView({
                 const isCancelled = statusNorm === 'cancelled';
                 const isNoShow = statusNorm === 'no_show';
 
-                const openUpwards = reservations.length > 2 && idx >= reservations.length - 2;
+                const openUpwards = isMenuOpen && openMenuUpwards;
 
                 return (
                   <tr
@@ -350,7 +351,15 @@ export default function ReservationsListView({
                         data-state={isMenuOpen ? 'open' : 'closed'}
                         onClick={(e) => {
                           e.stopPropagation();
-                          setOpenMenuId(isMenuOpen ? null : res.id);
+                          if (isMenuOpen) {
+                            setOpenMenuId(null);
+                            setOpenMenuUpwards(false);
+                          } else {
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const shouldOpenUp = idx >= 2 && rect.bottom + 240 > window.innerHeight && rect.top > 240;
+                            setOpenMenuUpwards(shouldOpenUp);
+                            setOpenMenuId(res.id);
+                          }
                           setShowPrintSubmenu(false);
                         }}
                       >

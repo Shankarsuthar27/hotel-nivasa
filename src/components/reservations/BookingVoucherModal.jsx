@@ -231,11 +231,20 @@ export default function BookingVoucherModal({ isOpen, onClose, reservation, prop
           {/* Hotel Letterhead */}
           <div className="voucher-no-break" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #0f172a', paddingBottom: '1rem', marginBottom: '1.1rem', gap: '1rem' }}>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.5rem' }}>
-              <img
-                src={hotelNivasaLogo}
-                alt={propertyName}
-                style={{ height: '60px', width: 'auto', objectFit: 'contain', display: 'block' }}
-              />
+              {(() => {
+                const logoSrc =
+                  property?.logo ||
+                  property?.organizationIcon ||
+                  (pmsStore?.isLegacyPrimaryProperty?.() ? hotelNivasaLogo : '');
+                if (!logoSrc) return null;
+                return (
+                  <img
+                    src={logoSrc}
+                    alt={propertyName}
+                    style={{ height: '60px', width: 'auto', objectFit: 'contain', display: 'block' }}
+                  />
+                );
+              })()}
               <div>
                 <h2 style={{ fontSize: '1.35rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>{propertyName}</h2>
                 {fullPropertyAddress && (

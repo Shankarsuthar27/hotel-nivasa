@@ -413,24 +413,33 @@ export default function BookingDetailsDrawer({
                     <span className="booking-info-tile-label">Arrival Date</span>
                     <span className="booking-info-tile-val font-bold">{arrivalDateFormatted}</span>
                     {displayCheckInTime && (
-                      <div
+                      <button
+                        type="button"
                         className="booking-info-tile-time"
                         onClick={() => !isLocked && setIsEditingArrival(true)}
+                        disabled={isLocked}
                         style={{
-                          fontSize: '12px',
-                          color: '#64748b',
-                          display: 'flex',
+                          display: 'inline-flex',
                           alignItems: 'center',
-                          gap: '4px',
-                          marginTop: '3px',
+                          gap: '5px',
+                          marginTop: '6px',
+                          padding: '2px 10px',
+                          borderRadius: '9999px',
+                          backgroundColor: '#eff6ff',
+                          border: '1px solid #bfdbfe',
+                          color: '#2563eb',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          lineHeight: 1.4,
+                          width: 'fit-content',
                           cursor: !isLocked ? 'pointer' : 'default'
                         }}
                         title={!isLocked ? 'Click to edit arrival time' : undefined}
                       >
-                        <Clock size={12} color="#64748b" />
+                        <Clock size={12} color="#2563eb" />
                         <span>{formatTimeAmPm(displayCheckInTime)}</span>
-                        {!isLocked && <Pencil size={11} color="#94a3b8" style={{ marginLeft: '2px' }} />}
-                      </div>
+                        {!isLocked && <Pencil size={11} color="#2563eb" style={{ marginLeft: '1px' }} />}
+                      </button>
                     )}
                     {isEditingArrival && (
                       <CustomTimePickerModal
@@ -462,24 +471,33 @@ export default function BookingDetailsDrawer({
                     <span className="booking-info-tile-label">Departure Date</span>
                     <span className="booking-info-tile-val font-bold">{departureDateFormatted}</span>
                     {displayCheckOutTime && (
-                      <div
+                      <button
+                        type="button"
                         className="booking-info-tile-time"
                         onClick={() => !isLocked && setIsEditingDeparture(true)}
+                        disabled={isLocked}
                         style={{
-                          fontSize: '12px',
-                          color: '#64748b',
-                          display: 'flex',
+                          display: 'inline-flex',
                           alignItems: 'center',
-                          gap: '4px',
-                          marginTop: '3px',
+                          gap: '5px',
+                          marginTop: '6px',
+                          padding: '2px 10px',
+                          borderRadius: '9999px',
+                          backgroundColor: '#eff6ff',
+                          border: '1px solid #bfdbfe',
+                          color: '#2563eb',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          lineHeight: 1.4,
+                          width: 'fit-content',
                           cursor: !isLocked ? 'pointer' : 'default'
                         }}
                         title={!isLocked ? 'Click to edit departure time' : undefined}
                       >
-                        <Clock size={12} color="#64748b" />
+                        <Clock size={12} color="#2563eb" />
                         <span>{formatTimeAmPm(displayCheckOutTime)}</span>
-                        {!isLocked && <Pencil size={11} color="#94a3b8" style={{ marginLeft: '2px' }} />}
-                      </div>
+                        {!isLocked && <Pencil size={11} color="#2563eb" style={{ marginLeft: '1px' }} />}
+                      </button>
                     )}
                     {isEditingDeparture && (
                       <CustomTimePickerModal

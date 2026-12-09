@@ -1,7 +1,29 @@
 import React, { useState, useMemo } from 'react';
 import { Home, Search, ArrowLeft, Star, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { initialGuests } from '../../data/initialPmsData.js';
+import { pmsStore } from '../../services/pmsStore';
 import './guests.css';
+
+function normalizeValidEmail(val) {
+  const s = String(val || '').trim().toLowerCase();
+  if (!s || s === '-' || s === '—' || s === 'n/a' || s === 'na' || s === 'none' || s === 'null') return '';
+  if (!s.includes('@') || !s.includes('.')) return '';
+  return s;
+}
+
+function normalizeValidPhoneTail(val) {
+  const digits = String(val || '').replace(/\D/g, '');
+  if (digits.length < 7) return '';
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function normalizeGuestName(val) {
+  return String(val || '')
+    .toLowerCase()
+    .replace(/\b(mr|mrs|ms|miss|dr|prof)\.?\s+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -88,8 +110,16 @@ export default function GuestCrmView({
       const nightsDisplay = `${nightsCount} ${nightsCount === 1 ? 'Night' : 'Nights'}`;
 
       const { label: statusLabel, className: statusClass } = getStatusDisplay(r.status);
-      const roomNum = r.roomNumber || (r.roomId && r.roomId !== 'unassigned' ? String(r.roomId).replace(/^rm_/, '') : '');
-      const roomTypeName = r.roomTypeName || r.roomType || '';
+      const groupRooms = Array.isArray(r.allocatedRooms) && r.allocatedRooms.length > 0
+        ? r.allocatedRooms
+        : (Array.isArray(r.configuredRooms) ? r.configuredRooms : []);
+      const groupRoomNums = groupRooms
+        .map((gr) => String(gr?.roomNumber || (gr?.roomId ? String(gr.roomId).replace(/^rm_/, '') : '')).trim())
+        .filter((n) => n && n.toLowerCase() !== 'unassigned');
+      const roomNum = groupRoomNums.length > 1
+        ? groupRoomNums.join(', ')
+        : (r.roomNumber || (r.roomId && r.roomId !== 'unassigned' ? String(r.roomId).replace(/^rm_/, '') : ''));
+      const roomTypeName = r.roomTypeName || r.roomType || groupRooms[0]?.roomTypeName || '';
 
       return {
         id: r.id,
@@ -127,7 +157,8 @@ export default function GuestCrmView({
     };
 
     // 1. Process base registered profiles matching initialGuests
-    const registered = (initialGuests || []).map((base) => {
+    const baseGuests = pmsStore.isLegacyPrimaryProperty() ? (initialGuests || []) : [];
+    const registered = baseGuests.map((base) => {
       let stays = [];
 
       // Find matching reservations specified in reservationIds
@@ -142,21 +173,21 @@ export default function GuestCrmView({
         });
       }
 
-      // Also attach any other live reservation matching this guest's email, phone, or name
+      // Also attach any other live reservation matching this guest's valid email, valid phone, or exact name (when no email/phone)
       reservations.forEach((r) => {
         if (stays.some((s) => s.id === r.id)) return;
 
-        const rEmail = (r.primaryGuest?.email || '').toLowerCase().trim();
-        const rPhone = (r.primaryGuest?.phone || '').replace(/\D/g, '');
-        const rName = (r.primaryGuest?.name || '').toLowerCase().trim();
+        const rEmail = normalizeValidEmail(r.primaryGuest?.email || r.guestEmail);
+        const rPhoneTail = normalizeValidPhoneTail(r.primaryGuest?.phone || r.primaryGuest?.mobile || r.guestPhone);
+        const rName = normalizeGuestName(r.primaryGuest?.name || r.guestName);
 
-        const bEmail = (base.email || '').toLowerCase().trim();
-        const bPhone = (base.phone || '').replace(/\D/g, '');
-        const bName = (base.name || '').toLowerCase().trim();
+        const bEmail = normalizeValidEmail(base.email);
+        const bPhoneTail = normalizeValidPhoneTail(base.phone);
+        const bName = normalizeGuestName(base.name);
 
-        const matchEmail = rEmail && bEmail && rEmail === bEmail;
-        const matchPhone = rPhone && bPhone && (rPhone.endsWith(bPhone.slice(-10)) || bPhone.endsWith(rPhone.slice(-10)));
-        const matchName = rName && bName && rName === bName;
+        const matchEmail = Boolean(rEmail && bEmail && rEmail === bEmail);
+        const matchPhone = Boolean(rPhoneTail && bPhoneTail && rPhoneTail === bPhoneTail);
+        const matchName = Boolean(!rEmail && !rPhoneTail && rName && bName && rName === bName);
 
         if (matchEmail || matchPhone || matchName) {
           stays.push(mapReservationToStay(r));
@@ -172,7 +203,8 @@ export default function GuestCrmView({
       // Allow live updates to guest contact info from their latest reservation if modified
       const currentGuestData = activeStay?.rawRes?.primaryGuest;
       const displayName = currentGuestData?.name || base.name;
-      const displayEmail = currentGuestData?.email || base.email;
+      const rawDispEmail = currentGuestData?.email || base.email;
+      const displayEmail = normalizeValidEmail(rawDispEmail) ? rawDispEmail.trim() : '—';
       const displayPhone = currentGuestData?.phone || base.phone;
 
       return {
@@ -200,10 +232,9 @@ export default function GuestCrmView({
       const gName = (g.name || `${g.title || ''} ${g.firstName || ''} ${g.lastName || ''}`.trim() || r.guestName || '').trim();
       if (!gName) return;
 
-      const gEmail = (g.email || r.guestEmail || '').toLowerCase().trim();
-      const gPhoneDigits = (g.phone || g.mobile || r.guestPhone || '').replace(/\D/g, '');
-      const gPhoneTail = gPhoneDigits.length >= 10 ? gPhoneDigits.slice(-10) : gPhoneDigits;
-      const gNameNorm = gName.toLowerCase();
+      const gEmail = normalizeValidEmail(g.email || r.guestEmail);
+      const gPhoneTail = normalizeValidPhoneTail(g.phone || g.mobile || r.guestPhone);
+      const gNameNorm = normalizeGuestName(gName);
 
       let existing = dynamicList.find((item) => {
         if (gEmail && item._email && item._email === gEmail) return true;
@@ -220,7 +251,7 @@ export default function GuestCrmView({
           _phoneTail: gPhoneTail,
           _nameNorm: gNameNorm,
           name: gName,
-          email: (g.email || r.guestEmail || '').trim() || '—',
+          email: gEmail || '—',
           phone: (g.phone || g.mobile || r.guestPhone || '').trim() || '—',
           gender: g.gender || '—',
           guestType: g.guestType || 'Adult',
@@ -234,7 +265,7 @@ export default function GuestCrmView({
         };
         dynamicList.push(existing);
       } else {
-        if (existing.email === '—' && (g.email || r.guestEmail)) existing.email = (g.email || r.guestEmail).trim();
+        if (existing.email === '—' && gEmail) existing.email = gEmail;
         if (existing.phone === '—' && (g.phone || g.mobile || r.guestPhone)) existing.phone = (g.phone || g.mobile || r.guestPhone).trim();
         if (r.isVIP || g.isVIP) existing.isVIP = true;
       }
@@ -714,10 +745,9 @@ export default function GuestCrmView({
               <table className="stay-history-table">
                 <thead>
                   <tr>
-                    <th style={{ width: '48%' }}>Stay Dates &amp; Duration</th>
-                    <th style={{ width: '18%' }}>Room</th>
-                    <th style={{ width: '16%' }}>Booking ID</th>
-                    <th style={{ width: '18%' }}>Status</th>
+                    <th style={{ width: '60%' }}>Stay Dates &amp; Duration</th>
+                    <th style={{ width: '20%' }}>Booking ID</th>
+                    <th style={{ width: '20%' }}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -727,18 +757,6 @@ export default function GuestCrmView({
                       <td>
                         <div className="stay-dates-text">{stay.stayDatesDisplay}</div>
                         <div className="stay-duration-text">{stay.nightsDisplay}</div>
-                      </td>
-
-                      {/* Room */}
-                      <td>
-                        <div style={{ fontSize: '12.5px', fontWeight: 600, color: '#0f172a' }}>
-                          {stay.roomNumber ? `Rm ${stay.roomNumber}` : 'Unassigned'}
-                        </div>
-                        {stay.roomTypeName && (
-                          <div style={{ fontSize: '11px', color: '#64748b' }}>
-                            {stay.roomTypeName}
-                          </div>
-                        )}
                       </td>
 
                       {/* Booking ID */}

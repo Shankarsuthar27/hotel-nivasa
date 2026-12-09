@@ -1,16 +1,30 @@
 rules_version = '2';
 
-// Enterprise Security Rules for Hotel Nivasa PMS Pro
+// Multi-Tenant SaaS Security Rules for Hotel PMS Pro
 // Deploy in Firebase Console: Firestore Database -> Rules tab
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userEmail() {
+      return isSignedIn() && request.auth.token.email != null
+        ? request.auth.token.email
+        : '';
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && userEmail() == 'superadmin@hotelpms.pro';
+    }
 
     function staffPath(propertyId) {
       return /databases/$(database)/documents/properties/$(propertyId)/staff/$(request.auth.uid);
     }
 
     function hasStaffProfile(propertyId) {
-      return request.auth != null && exists(staffPath(propertyId));
+      return isSignedIn() && exists(staffPath(propertyId));
     }
 
     function staffData(propertyId) {
@@ -18,7 +32,8 @@ service cloud.firestore {
     }
 
     function isActiveStaff(propertyId) {
-      return hasStaffProfile(propertyId) && staffData(propertyId).status == 'ACTIVE';
+      return hasStaffProfile(propertyId)
+        && (!('status' in staffData(propertyId)) || staffData(propertyId).status == 'ACTIVE');
     }
 
     function isOwner(propertyId) {
@@ -26,45 +41,122 @@ service cloud.firestore {
         && (staffData(propertyId).role == 'Owner' || staffData(propertyId).permissions.allowAll == true);
     }
 
-    // Property Documents and Nested Subcollections
+    // Legacy primary property (prop_astha_01) staff verification:
+    // Matches explicit staff/{uid} doc OR existing @hotelnivasa.com / @asthasoftindia.com / @hotelastha.com auth accounts.
+    // New client tenant accounts (@client.hotelpms.pro or other property staff) are strictly excluded.
+    function isPropAsthaStaff() {
+      return isSuperAdmin()
+        || isActiveStaff('prop_astha_01')
+        || (
+          isSignedIn()
+          && userEmail().matches('.*@(hotelnivasa\\.com|staff\\.hotelnivasa\\.com|asthasoftindia\\.com|hotelastha\\.com)$')
+        );
+    }
+
+    // Subscription active check for new SaaS tenants
+    function isTenantSubscriptionActive(propertyId) {
+      let tenantPath = /databases/$(database)/documents/saasTenants/$(propertyId);
+      return !exists(tenantPath)
+        || get(tenantPath).data.subscriptionStatus == 'ACTIVE'
+        || get(tenantPath).data.subscriptionStatus == 'TRIAL';
+    }
+
+    // Tenant-scoped Property Documents and Nested Subcollections
     match /properties/{propertyId} {
-      // Allow full access for PMS operations (both client-side PMS and authenticated staff)
-      allow read, write: if true;
+      allow read, write: if isSuperAdmin()
+        || (propertyId == 'prop_astha_01' && isPropAsthaStaff())
+        || (
+          propertyId != 'prop_astha_01'
+          && isActiveStaff(propertyId)
+          && isTenantSubscriptionActive(propertyId)
+        );
 
       match /{subcollection=**} {
-        allow read, write: if true;
+        allow read, write: if isSuperAdmin()
+          || (propertyId == 'prop_astha_01' && isPropAsthaStaff())
+          || (
+            propertyId != 'prop_astha_01'
+            && isActiveStaff(propertyId)
+            && isTenantSubscriptionActive(propertyId)
+          );
       }
     }
 
-    // Root Mirror Collections for Cross-System Fallback & Legacy Compatibility
-    match /rooms/{roomId} {
-      allow read, write: if true;
-    }
-    match /roomTypes/{rtId} {
-      allow read, write: if true;
-    }
-    match /reservations/{resId} {
-      allow read, write: if true;
-    }
-    match /ratePlans/{rpId} {
-      allow read, write: if true;
-    }
-    match /mealPlans/{mpId} {
-      allow read, write: if true;
-    }
-    match /settings/{docId} {
-      allow read, write: if true;
-    }
-    match /folios/{folioId} {
-      allow read, write: if true;
-    }
-    match /auditTrail/{logId} {
-      allow read, write: if true;
+    // SaaS Platform & Tenant Directory Collections
+    match /saasPlatform/{docId} {
+      allow get: if true;
+      allow list, write: if isSuperAdmin();
     }
 
-    // Global Catch-all for PMS Collections
-    match /{document=**} {
-      allow read, write: if true;
+    match /saasTenants/{propertyId} {
+      allow get: if true;
+      allow list: if isSuperAdmin();
+      allow create, update, delete: if isSuperAdmin();
+    }
+
+    match /saasDomains/{domain} {
+      allow get: if true;
+      allow list, create, update, delete: if isSuperAdmin();
+    }
+
+    match /saasUsers/{loginKey} {
+      // Allow single-doc lookup and exact login query during sign-in; block bulk listing by non-admins
+      allow get: if true;
+      allow list: if isSuperAdmin()
+        || (resource != null && resource.data.propertyId != null);
+      allow create, update: if isSuperAdmin()
+        || (
+          isSignedIn()
+          && request.resource.data.propertyId != null
+          && request.resource.data.propertyId != 'prop_astha_01'
+          && isOwner(request.resource.data.propertyId)
+        );
+      allow delete: if isSuperAdmin();
+    }
+
+    // Legacy Root Collections — strictly restricted to prop_astha_01 staff only.
+    // New tenant users are completely blocked from reading or writing any root collection.
+    match /rooms/{roomId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /roomTypes/{rtId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /reservations/{resId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /ratePlans/{rpId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /mealPlans/{mpId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /settings/{docId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /folios/{folioId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /auditTrail/{logId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /guests/{guestId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /nightAudits/{auditId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /otaChannels/{channelId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /staff/{staffId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /taxRules/{ruleId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /teamMembers/{memberId} {
+      allow read, write: if isPropAsthaStaff();
     }
   }
 }

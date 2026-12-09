@@ -73,7 +73,7 @@ export default function TopNav({
         {/* User Profile Badge & Quick Sign Out */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', borderLeft: '1px solid #E2E8F0', paddingLeft: '0.75rem', marginLeft: '0.25rem' }}>
           <div
-            title={`Signed in as ${currentUser?.name === 'Astha India' ? 'HOTEL NIVASA' : (currentUser?.name || 'HOTEL NIVASA')} (${currentUser?.role || 'Staff'})`}
+            title={`Signed in as ${currentUser?.name === 'Astha India' ? 'HOTEL NIVASA' : (currentUser?.name || 'Staff')} (${currentUser?.role || 'Staff'})`}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -98,7 +98,7 @@ export default function TopNav({
                 justifyContent: 'center'
               }}
             >
-              {(currentUser?.initials === 'AI' || !currentUser?.initials) ? 'HN' : currentUser.initials}
+              {(currentUser?.initials === 'AI' ? 'HN' : currentUser?.initials) || 'ST'}
             </div>
             <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155' }}>
               {currentUser?.name === 'Astha India' ? 'HOTEL NIVASA' : (currentUser?.name ? currentUser.name.split(' ')[0] : 'Staff')}

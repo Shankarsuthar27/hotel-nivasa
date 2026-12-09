@@ -698,6 +698,33 @@ export default function HousekeepingView({
       )}
 
       {/* 3. Room Groups by Category or Floor */}
+      {groupedRooms.length === 0 ? (
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '4rem 1.5rem',
+            textAlign: 'center',
+            color: '#64748b',
+            border: '1px dashed #cbd5e1',
+            borderRadius: '14px',
+            backgroundColor: '#f8fafc',
+            marginTop: '0.5rem'
+          }}
+        >
+          <div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#0f172a', marginBottom: '0.35rem' }}>
+            {rooms.length === 0 ? 'No rooms added yet' : 'No rooms match the current filter'}
+          </div>
+          <div style={{ fontSize: '0.86rem', maxWidth: '420px' }}>
+            {rooms.length === 0
+              ? 'Go to Properties → Rooms to add room types and physical rooms for this hotel.'
+              : 'Try changing the Room Type or Status filter above to view your rooms.'}
+          </div>
+        </div>
+      ) : (
       <div className="flex flex-col gap-8">
         {groupedRooms.map((group) => {
           const rt = group.type;
@@ -711,7 +738,7 @@ export default function HousekeepingView({
               <div className="hk-category-header">
                 <h3 className="hk-category-title">{group.title}</h3>
                 <span className="hk-category-count-badge">
-                  {group.rooms.length} Rooms
+                  {group.rooms.length} {group.rooms.length === 1 ? 'Room' : 'Rooms'}
                 </span>
                 {unassignedCount > 0 && (
                   <div
@@ -774,6 +801,7 @@ export default function HousekeepingView({
           );
         })}
       </div>
+      )}
 
       {/* 4. Unassigned Bookings Modal */}
       {isUnassignedOpen && (

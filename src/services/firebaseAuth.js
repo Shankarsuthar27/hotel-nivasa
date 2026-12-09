@@ -11,10 +11,21 @@ import {
   EmailAuthProvider,
   reauthenticateWithCredential
 } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { db, firebaseConfig, getFirebaseAuth, isFirebaseAuthEnabled } from './firebase';
+import { initialTaxRules } from '../data/initialPmsData';
 
 export const STAFF_AUTH_DOMAIN = 'staff.hotelnivasa.com';
+export const SUPER_ADMIN_ID = 'SUPER-ADMIN';
+export const SUPER_ADMIN_EMAIL = 'superadmin@hotelpms.pro';
+const DEFAULT_SUPER_ADMIN_PASS = 'SuperAdmin@123';
+
+function encodeSaasKey(raw) {
+  return String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '_');
+}
 
 // Pre-configured official demo staff credentials for instant testing & staging
 export const DEMO_STAFF_ACCOUNTS = [
@@ -277,6 +288,27 @@ export async function createStaffAccount({
       await setDoc(doc(db, 'properties', propertyId, 'staff', memberRecord.uid), memberRecord, {
         merge: true
       });
+      if (propertyId && propertyId !== 'prop_astha_01' && propertyId !== 'hotel_astha_main') {
+        const saasUserPayload = {
+          uid: memberRecord.uid,
+          propertyId,
+          staffId,
+          loginId: staffId,
+          loginIdLower: staffId.toLowerCase(),
+          loginEmail: loginEmail.toLowerCase(),
+          loginEmailLower: loginEmail.toLowerCase(),
+          name: cleanName,
+          role,
+          initials,
+          status: 'ACTIVE',
+          permissions: memberRecord.permissions,
+          passwordSalt,
+          passwordHash,
+          updatedAt: new Date().toISOString()
+        };
+        await setDoc(doc(db, 'saasUsers', encodeSaasKey(staffId)), saasUserPayload, { merge: true });
+        await setDoc(doc(db, 'saasUsers', encodeSaasKey(loginEmail)), saasUserPayload, { merge: true });
+      }
     } catch (e) {
       console.warn('[StaffProvisioning] Firestore staff write warning:', e?.message);
     }
@@ -313,6 +345,158 @@ export async function loginStaff(idOrEmail, password, teamMembers = []) {
 
   const mappedAuthEmail = toAuthEmail(cleanIdentifier);
 
+  // -1. Super Admin Login Check (Platform Owner Portal)
+  if (
+    cleanIdentifier === SUPER_ADMIN_ID.toLowerCase() ||
+    cleanIdentifier === SUPER_ADMIN_EMAIL.toLowerCase()
+  ) {
+    let superAdminValid = cleanPass === DEFAULT_SUPER_ADMIN_PASS;
+    if (db) {
+      try {
+        const saSnap = await getDoc(doc(db, 'saasPlatform', 'superAdmin'));
+        if (saSnap.exists()) {
+          const saData = saSnap.data() || {};
+          if (saData.passwordHash && saData.passwordSalt) {
+            const h = await hashStaffPassword(cleanPass, saData.passwordSalt);
+            superAdminValid = h === saData.passwordHash;
+          }
+        }
+      } catch (_) {}
+    }
+    if (superAdminValid) {
+      const authInst = getFirebaseAuth();
+      if (authInst) {
+        try {
+          await signInWithEmailAndPassword(authInst, SUPER_ADMIN_EMAIL, cleanPass);
+        } catch (authErr) {
+          if (authErr?.code === 'auth/user-not-found' || authErr?.code === 'auth/invalid-credential') {
+            try {
+              await createUserWithEmailAndPassword(authInst, SUPER_ADMIN_EMAIL, cleanPass);
+            } catch (_) {}
+          }
+        }
+      }
+      return {
+        success: true,
+        isSuperAdmin: true,
+        email: SUPER_ADMIN_EMAIL,
+        staff: {
+          id: 'usr_super_admin',
+          staffId: SUPER_ADMIN_ID,
+          name: 'Platform Super Admin',
+          email: SUPER_ADMIN_EMAIL,
+          role: 'Super Admin',
+          initials: 'SA',
+          status: 'ACTIVE',
+          isSuperAdmin: true,
+          permissions: { allowAll: true }
+        }
+      };
+    }
+    return { success: false, error: 'Invalid Super Admin password.' };
+  }
+
+  // 0A. Multi-Tenant SaaS User Directory Lookup (for all provisioned client hotels)
+  if (db) {
+    try {
+      const candidateKeys = [encodeSaasKey(cleanIdentifier), encodeSaasKey(mappedAuthEmail)];
+      let saasUser = null;
+      for (const k of candidateKeys) {
+        if (!k) continue;
+        const snap = await getDoc(doc(db, 'saasUsers', k));
+        if (snap.exists()) {
+          saasUser = snap.data();
+          break;
+        }
+      }
+      if (!saasUser) {
+        const qById = await getDocs(
+          query(collection(db, 'saasUsers'), where('loginIdLower', '==', cleanIdentifier))
+        );
+        if (!qById.empty) {
+          saasUser = qById.docs[0].data();
+        } else {
+          const qByEmail = await getDocs(
+            query(collection(db, 'saasUsers'), where('loginEmailLower', '==', cleanIdentifier))
+          );
+          if (!qByEmail.empty) {
+            saasUser = qByEmail.docs[0].data();
+          }
+        }
+      }
+
+      if (saasUser && saasUser.propertyId) {
+        const userStatus = String(saasUser.status || 'ACTIVE').toUpperCase();
+        if (userStatus === 'SUSPENDED' || userStatus === 'INACTIVE') {
+          return {
+            success: false,
+            error: 'This account has been suspended. Please contact your hotel administrator.'
+          };
+        }
+
+        // Verify password hash
+        if (saasUser.passwordHash && saasUser.passwordSalt) {
+          const computed = await hashStaffPassword(cleanPass, saasUser.passwordSalt);
+          if (computed !== saasUser.passwordHash) {
+            return { success: false, error: 'Invalid password. Please enter the correct password.' };
+          }
+        }
+
+        // Check Tenant Subscription Status & Expiry
+        let tenantData = null;
+        const tenantSnap = await getDoc(doc(db, 'saasTenants', saasUser.propertyId));
+        if (tenantSnap.exists()) {
+          tenantData = tenantSnap.data() || {};
+          const subStatus = String(tenantData.subscriptionStatus || 'ACTIVE').toUpperCase();
+          if (subStatus === 'SUSPENDED' || subStatus === 'CANCELLED') {
+            return {
+              success: false,
+              error: `Subscription for "${tenantData.name || saasUser.propertyId}" is currently ${subStatus}. Please contact your PMS provider.`
+            };
+          }
+          if (subStatus === 'EXPIRED') {
+            return {
+              success: false,
+              error: `Subscription for "${tenantData.name || saasUser.propertyId}" has expired. Please renew to continue.`
+            };
+          }
+          if (tenantData.expiresAt) {
+            const todayIso = new Date().toISOString().split('T')[0];
+            if (String(tenantData.expiresAt).slice(0, 10) < todayIso) {
+              return {
+                success: false,
+                error: `Subscription expired on ${String(tenantData.expiresAt).slice(0, 10)}. Please renew to continue.`
+              };
+            }
+          }
+        }
+
+        // Optional Firebase Auth sign-in if provisioned
+        const authInst = getFirebaseAuth();
+        if (authInst && saasUser.loginEmail) {
+          try {
+            await signInWithEmailAndPassword(authInst, saasUser.loginEmail, cleanPass);
+          } catch (_) {}
+        }
+
+        return {
+          success: true,
+          propertyId: saasUser.propertyId,
+          tenant: tenantData,
+          email: saasUser.loginEmail || cleanIdentifier,
+          staff: {
+            ...saasUser,
+            id: saasUser.uid || saasUser.id || `usr_${encodeSaasKey(saasUser.loginId)}`,
+            propertyId: saasUser.propertyId,
+            tenantMeta: tenantData
+          }
+        };
+      }
+    } catch (saasErr) {
+      console.warn('[SaaS Auth] Directory lookup note:', saasErr?.message);
+    }
+  }
+
   // 0. Lookup in Owner-managed teamMembers directory (by staffId, loginEmail, email, or Owner alias)
   const isOwnerAlias =
     cleanIdentifier === 'info@asthasoftindia.com' ||
@@ -322,7 +506,7 @@ export async function loginStaff(idOrEmail, password, teamMembers = []) {
    
     cleanIdentifier === 'own-0001';
 
-  const matchedMember = (teamMembers || []).find((m) => {
+  const findMemberInList = (list = []) => (list || []).find((m) => {
     if (!m) return false;
     const mStaffId = String(m.staffId || '').trim().toLowerCase();
     const mLoginEmail = String(m.loginEmail || '').trim().toLowerCase();
@@ -335,6 +519,28 @@ export async function loginStaff(idOrEmail, password, teamMembers = []) {
     );
   });
 
+  let matchedMember = findMemberInList(teamMembers);
+
+  // If not found in in-memory teamMembers OR missing passwordHash (e.g. fresh localStorage / initialTeamMembers),
+  // query prop_astha_01's teamMembers & staff directly from Firestore to get the authoritative credentials.
+  if ((!matchedMember || !matchedMember.passwordHash || !matchedMember.passwordSalt) && db) {
+    try {
+      const [tmSnap, stSnap] = await Promise.all([
+        getDocs(collection(db, 'properties', 'prop_astha_01', 'teamMembers')).catch(() => null),
+        getDocs(collection(db, 'properties', 'prop_astha_01', 'staff')).catch(() => null)
+      ]);
+      const cloudList = [
+        ...(tmSnap && !tmSnap.empty ? tmSnap.docs.map((d) => ({ id: d.id, ...d.data() })) : []),
+        ...(stSnap && !stSnap.empty ? stSnap.docs.map((d) => ({ id: d.id, ...d.data() })) : [])
+      ];
+      const cloudWithHash = findMemberInList(cloudList.filter((m) => m?.passwordHash && m?.passwordSalt));
+      const cloudAny = cloudWithHash || findMemberInList(cloudList);
+      if (cloudAny) {
+        matchedMember = matchedMember ? { ...matchedMember, ...cloudAny } : cloudAny;
+      }
+    } catch (_) {}
+  }
+
   // Immediately block suspended/deactivated staff accounts
   if (matchedMember) {
     const st = String(matchedMember.status || 'ACTIVE').toUpperCase();
@@ -346,20 +552,24 @@ export async function loginStaff(idOrEmail, password, teamMembers = []) {
     }
   }
 
-  // 1. If matched an account with salted SHA-256 hash stored in database, verify strictly against database hash
+  // 1. If matched an account with salted SHA-256 hash stored in database, verify against database hash
   if (matchedMember && matchedMember.passwordHash && matchedMember.passwordSalt) {
     const computedHash = await hashStaffPassword(cleanPass, matchedMember.passwordSalt);
     if (computedHash === matchedMember.passwordHash) {
+      const authInst = getFirebaseAuth();
+      const emailForAuth = matchedMember.loginEmail || matchedMember.email || mappedAuthEmail;
+      if (authInst && emailForAuth) {
+        try {
+          await signInWithEmailAndPassword(authInst, emailForAuth, cleanPass);
+        } catch (_) {}
+      }
       return {
         success: true,
+        propertyId: 'prop_astha_01',
         staff: matchedMember,
-        email: matchedMember.loginEmail || matchedMember.email
+        email: emailForAuth
       };
     }
-    return {
-      success: false,
-      error: 'Invalid password. Please enter the correct password.'
-    };
   }
 
   // 2. Attempt Live Firebase Auth with the resolved auth email
@@ -517,18 +727,10 @@ export async function changeUserPassword({
  * Quick sign-in as a pre-configured staff role
  * @param {string} roleKey - 'owner' | 'manager' | 'frontdesk' | 'housekeeper' | 'auditor'
  */
-export async function quickStaffLogin(roleKey = 'owner') {
-  const account =
-    DEMO_STAFF_ACCOUNTS.find(
-      (a) =>
-        a.role.toLowerCase().includes(roleKey.toLowerCase()) ||
-        a.email.toLowerCase().includes(roleKey.toLowerCase())
-    ) || DEMO_STAFF_ACCOUNTS[0];
-
+export async function quickStaffLogin() {
   return {
-    success: true,
-    staff: account,
-    email: account.email
+    success: false,
+    error: 'Password is required to sign in.'
   };
 }
 
@@ -574,10 +776,304 @@ export function subscribeToStaffAuth(callback) {
   if (authInst) {
     return onAuthStateChanged(authInst, callback);
   }
+  if (typeof callback === 'function') {
+    callback(null);
+  }
   return () => {};
 }
 
 export function getCurrentStaff() {
   const authInst = getFirebaseAuth();
   return authInst?.currentUser || null;
+}
+
+// ============================================================================
+// MULTI-TENANT SAAS PROVISIONING & SUBSCRIPTION MANAGEMENT (SUPER ADMIN)
+// ============================================================================
+
+export async function listSaasTenants() {
+  if (!db) return [];
+  try {
+    const snap = await getDocs(collection(db, 'saasTenants'));
+    const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
+    return list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  } catch (err) {
+    console.warn('[SaaS] Could not list tenants:', err?.message);
+    return [];
+  }
+}
+
+export async function createSaasTenant({
+  hotelName,
+  ownerName,
+  loginId,
+  password,
+  contactEmail = '',
+  websiteDomain = '',
+  plan = 'PRO',
+  subscriptionStatus = 'ACTIVE',
+  expiresAt = '',
+  maxRooms = 50
+}) {
+  if (!db) return { success: false, error: 'Firebase Firestore is not initialized.' };
+  const cleanHotel = String(hotelName || '').trim();
+  const cleanOwner = String(ownerName || '').trim() || cleanHotel;
+  const cleanLoginId = String(loginId || '').trim();
+  const cleanPass = String(password || '').trim();
+
+  if (!cleanHotel) return { success: false, error: 'Hotel name is required.' };
+  if (!cleanLoginId || cleanLoginId.length < 3) return { success: false, error: 'Login ID (min 3 characters) is required.' };
+  if (!cleanPass || cleanPass.length < 6) return { success: false, error: 'Password (min 6 characters) is required.' };
+
+  if (
+    cleanLoginId.toLowerCase() === SUPER_ADMIN_ID.toLowerCase() ||
+    cleanLoginId.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
+  ) {
+    return { success: false, error: 'That Login ID is reserved for Super Admin.' };
+  }
+
+  const slug = cleanHotel
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 24) || 'hotel';
+  const propertyId = `prop_${slug}_${Date.now().toString().slice(-5)}`;
+  const isFullEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanLoginId);
+  const loginEmail = isFullEmail
+    ? cleanLoginId.toLowerCase()
+    : `${encodeSaasKey(cleanLoginId)}@client.hotelpms.pro`;
+
+  // Check if Login ID already exists
+  const keyById = encodeSaasKey(cleanLoginId);
+  const keyByEmail = encodeSaasKey(loginEmail);
+  const existingSnap = await getDoc(doc(db, 'saasUsers', keyById));
+  if (existingSnap.exists()) {
+    return { success: false, error: `Login ID "${cleanLoginId}" is already assigned to another hotel.` };
+  }
+
+  const passwordSalt = `slt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const passwordHash = await hashStaffPassword(cleanPass, passwordSalt);
+  let firebaseUid = null;
+
+  // Create Firebase Auth user via secondary app so Super Admin stays signed in
+  let secondaryApp = null;
+  if (isFirebaseAuthEnabled) {
+    try {
+      secondaryApp = initializeApp(firebaseConfig, `tenant-provisioner-${Date.now()}`);
+      const secondaryAuth = getAuth(secondaryApp);
+      const cred = await createUserWithEmailAndPassword(secondaryAuth, loginEmail, cleanPass);
+      firebaseUid = cred.user.uid;
+      await signOut(secondaryAuth);
+    } catch (err) {
+      console.warn('[SaaS] Firebase Auth secondary user note:', err?.code || err?.message);
+    } finally {
+      if (secondaryApp) {
+        try { await deleteApp(secondaryApp); } catch (_) {}
+      }
+    }
+  }
+
+  const uid = firebaseUid || `usr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const initials = cleanHotel
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('') || 'HT';
+  const nowIso = new Date().toISOString();
+  const defaultExpiry = expiresAt || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
+  const cleanDomain = String(websiteDomain || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .split('/')[0]
+    .split(':')[0]
+    .toLowerCase()
+    .replace(/^www\./, '');
+
+  const tenantRecord = {
+    id: propertyId,
+    name: cleanHotel,
+    ownerName: cleanOwner,
+    ownerLoginId: cleanLoginId,
+    ownerEmail: loginEmail,
+    contactEmail: String(contactEmail || '').trim(),
+    websiteDomain: cleanDomain,
+    plan,
+    subscriptionStatus,
+    expiresAt: defaultExpiry,
+    maxRooms: Number(maxRooms) || 50,
+    initials,
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+
+  const ownerStaffRecord = {
+    id: uid,
+    uid,
+    staffId: cleanLoginId,
+    loginId: cleanLoginId,
+    loginIdLower: cleanLoginId.toLowerCase(),
+    loginEmail,
+    loginEmailLower: loginEmail,
+    name: cleanOwner,
+    email: String(contactEmail || '').trim() || loginEmail,
+    role: 'Owner',
+    initials,
+    status: 'ACTIVE',
+    propertyId,
+    properties: [cleanHotel],
+    permissions: { allowAll: true },
+    passwordSalt,
+    passwordHash,
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+
+  // Create blank property profile with all standard PMS fields (NO demo rooms, NO demo reservations)
+  const todayIso = nowIso.split('T')[0];
+  const propPayload = {
+    id: propertyId,
+    name: cleanHotel,
+    legalName: cleanHotel,
+    tradeName: cleanHotel,
+    tagline: cleanHotel,
+    initials,
+    email: String(contactEmail || '').trim(),
+    phone: '',
+    addressLine: '',
+    city: '',
+    state: '',
+    pincode: '',
+    country: 'India',
+    gstin: '',
+    website: '',
+    logo: '',
+    organizationIcon: '',
+    ownerAvatarUrl: '',
+    businessDate: todayIso,
+    checkInTime: '14:00',
+    checkOutTime: '11:00',
+    currency: 'INR',
+    subscriptionStatus,
+    plan,
+    expiresAt: defaultExpiry,
+    maxRooms: Number(maxRooms) || 50,
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+
+  await setDoc(doc(db, 'properties', propertyId), propPayload);
+  await setDoc(doc(db, 'properties', propertyId, 'settings', 'property_config'), propPayload);
+  await setDoc(doc(db, 'properties', propertyId, 'metadata', 'deletions'), {
+    deletedReservationIds: [],
+    deletedTeamMemberIds: [],
+    deletedRatePlanIds: []
+  });
+  await setDoc(doc(db, 'properties', propertyId, 'rateMatrix', 'ari_config'), {
+    dailyRates: { base: {}, extra_adult: {}, extra_child: {}, min_nights: {} },
+    stopouts: {},
+    restrictions: {},
+    updatedAt: nowIso
+  });
+
+  // Seed standard GST tax rules inside the new hotel's own subcollection
+  for (const rule of initialTaxRules || []) {
+    if (rule?.id) {
+      await setDoc(doc(db, 'properties', propertyId, 'taxRules', rule.id), {
+        ...rule,
+        propertyId,
+        createdAt: nowIso
+      });
+    }
+  }
+
+  // Initial audit trail entry for the new hotel
+  await setDoc(doc(db, 'properties', propertyId, 'auditTrail', 'at_init'), {
+    id: 'at_init',
+    action: 'TENANT_PROVISIONED',
+    actor: cleanOwner,
+    entity: 'PROPERTY',
+    entityId: propertyId,
+    details: `Initialized blank PMS for ${cleanHotel} (${plan} plan)`,
+    timestamp: nowIso
+  });
+
+  await setDoc(doc(db, 'properties', propertyId, 'staff', uid), ownerStaffRecord);
+  await setDoc(doc(db, 'properties', propertyId, 'teamMembers', uid), ownerStaffRecord);
+  await setDoc(doc(db, 'saasTenants', propertyId), tenantRecord);
+  if (cleanDomain) {
+    await setDoc(doc(db, 'saasDomains', cleanDomain), {
+      domain: cleanDomain,
+      propertyId,
+      hotelName: cleanHotel,
+      status: subscriptionStatus === 'SUSPENDED' || subscriptionStatus === 'EXPIRED' ? 'INACTIVE' : 'ACTIVE',
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+  }
+  await setDoc(doc(db, 'saasUsers', keyById), ownerStaffRecord);
+  if (keyByEmail !== keyById) {
+    await setDoc(doc(db, 'saasUsers', keyByEmail), ownerStaffRecord);
+  }
+
+  return { success: true, tenant: tenantRecord, owner: ownerStaffRecord };
+}
+
+export async function updateSaasTenantSubscription(propertyId, updates = {}) {
+  if (!db || !propertyId) return { success: false, error: 'Invalid property ID.' };
+  const nowIso = new Date().toISOString();
+  const payload = { ...updates, updatedAt: nowIso };
+  if (updates.websiteDomain !== undefined) {
+    payload.websiteDomain = String(updates.websiteDomain || '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .split('/')[0]
+      .split(':')[0]
+      .toLowerCase()
+      .replace(/^www\./, '');
+  }
+  await setDoc(doc(db, 'saasTenants', propertyId), payload, { merge: true });
+  await setDoc(doc(db, 'properties', propertyId), payload, { merge: true });
+  if (payload.websiteDomain) {
+    const tSnap = await getDoc(doc(db, 'saasTenants', propertyId));
+    const tData = tSnap.exists() ? tSnap.data() : {};
+    const subSt = String(payload.subscriptionStatus || tData.subscriptionStatus || 'ACTIVE').toUpperCase();
+    await setDoc(doc(db, 'saasDomains', payload.websiteDomain), {
+      domain: payload.websiteDomain,
+      propertyId,
+      hotelName: tData.name || '',
+      status: subSt === 'SUSPENDED' || subSt === 'EXPIRED' ? 'INACTIVE' : 'ACTIVE',
+      updatedAt: nowIso
+    }, { merge: true });
+  }
+  return { success: true };
+}
+
+export async function resetSaasTenantOwnerPassword(propertyId, loginId, newPassword) {
+  if (!db || !propertyId || !loginId) return { success: false, error: 'Missing tenant or login ID.' };
+  const cleanPass = String(newPassword || '').trim();
+  if (cleanPass.length < 6) return { success: false, error: 'Password must be at least 6 characters.' };
+
+  const passwordSalt = `slt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const passwordHash = await hashStaffPassword(cleanPass, passwordSalt);
+  const nowIso = new Date().toISOString();
+  const keyById = encodeSaasKey(loginId);
+
+  const snap = await getDoc(doc(db, 'saasUsers', keyById));
+  if (!snap.exists()) return { success: false, error: 'Owner login record not found.' };
+  const userData = snap.data() || {};
+
+  await setDoc(doc(db, 'saasUsers', keyById), { passwordSalt, passwordHash, updatedAt: nowIso }, { merge: true });
+  if (userData.loginEmailLower) {
+    const keyByEmail = encodeSaasKey(userData.loginEmailLower);
+    if (keyByEmail !== keyById) {
+      await setDoc(doc(db, 'saasUsers', keyByEmail), { passwordSalt, passwordHash, updatedAt: nowIso }, { merge: true });
+    }
+  }
+  if (userData.uid) {
+    await setDoc(doc(db, 'properties', propertyId, 'staff', userData.uid), { passwordSalt, passwordHash, updatedAt: nowIso }, { merge: true });
+    await setDoc(doc(db, 'properties', propertyId, 'teamMembers', userData.uid), { passwordSalt, passwordHash, updatedAt: nowIso }, { merge: true });
+  }
+  return { success: true };
 }

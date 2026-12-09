@@ -1,7 +1,9 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X, Printer, FileText } from 'lucide-react';
 import { generateTaxInvoiceSummary, resolvePlaceOfSupply } from '../../services/taxEngine';
-import { normalizeDateStr, formatDmyDate } from '../../services/dateUtils';
+import { normalizeDateStr, formatDmyDate, getAccurateArrivalTime, formatTimeToHhMm } from '../../services/dateUtils';
+import { pmsStore } from '../../services/pmsStore';
 import hotelNivasaLogo from '../../assets/hotel-nivasa-logo.png';
 
 const INVOICE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -14,6 +16,17 @@ function formatInvoiceStayDate(dateVal) {
   const [, y, m, d] = match;
   const monthIdx = parseInt(m, 10) - 1;
   return `${d} ${INVOICE_MONTHS[monthIdx] || m} ${y}`;
+}
+
+function formatInvoiceTime(timeVal) {
+  const hhmm = formatTimeToHhMm(timeVal);
+  if (!hhmm) return '';
+  const [hStr, mStr] = hhmm.split(':');
+  const h = parseInt(hStr, 10);
+  if (Number.isNaN(h)) return hhmm;
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 || 12;
+  return `${h12}:${mStr} ${period}`;
 }
 
 function formatPaymentMethodLabel(method) {
@@ -196,7 +209,7 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
     window.print();
   };
 
-  return (
+  return createPortal(
     <div className="modal-overlay printable-modal" onClick={onClose}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '840px' }}>
         {/* Modal Controls (Hidden in Print) */}
@@ -223,11 +236,20 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
           {/* Document Header */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', borderBottom: '2px solid #0f172a', paddingBottom: '0.9rem', gap: '1rem' }}>
             <div style={{ width: '96px', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-              <img
-                src={hotelNivasaLogo}
-                alt={propertyLegalName}
-                style={{ height: '64px', width: 'auto', objectFit: 'contain' }}
-              />
+              {(() => {
+                const logoSrc =
+                  property?.logo ||
+                  property?.organizationIcon ||
+                  (pmsStore?.isLegacyPrimaryProperty?.() ? hotelNivasaLogo : '');
+                if (!logoSrc) return null;
+                return (
+                  <img
+                    src={logoSrc}
+                    alt={propertyLegalName}
+                    style={{ height: '64px', width: 'auto', objectFit: 'contain' }}
+                  />
+                );
+              })()}
             </div>
             <div style={{ textAlign: 'center', flex: 1 }}>
               <h1 style={{ fontSize: '1.45rem', fontWeight: 900, textTransform: 'uppercase', color: '#0f172a', letterSpacing: '0.04em', margin: 0 }}>
@@ -298,10 +320,15 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
                     </td>
                   </tr>
                   <tr>
-                    <td style={{ padding: '0.22rem 0', color: '#64748b' }}>Stay Period:</td>
+                    <td style={{ padding: '0.22rem 0', color: '#64748b', verticalAlign: 'top' }}>Stay Period:</td>
                     <td style={{ padding: '0.22rem 0', fontWeight: 600, textAlign: 'right', fontSize: '0.74rem', color: '#0f172a' }}>
-                      <strong>{formatInvoiceStayDate(reservation.checkInDate)}</strong> – <strong>{formatInvoiceStayDate(reservation.checkOutDate)}</strong>
-                      {nights !== null ? ` (${nights} ${nights === 1 ? 'Night' : 'Nights'})` : ''}
+                      <div>
+                        <strong>{formatInvoiceStayDate(reservation.checkInDate)}</strong> – <strong>{formatInvoiceStayDate(reservation.checkOutDate)}</strong>
+                        {nights !== null ? ` (${nights} ${nights === 1 ? 'Night' : 'Nights'})` : ''}
+                      </div>
+                      <div style={{ fontSize: '0.7rem', color: '#475569', fontWeight: 500, marginTop: '2px' }}>
+                        In: {formatInvoiceTime(getAccurateArrivalTime(reservation)) || '—'} • Out: {formatInvoiceTime(reservation.actualCheckOutTime || reservation.checkOutTime || property?.checkOutTime || '11:00') || '—'}
+                      </div>
                     </td>
                   </tr>
                   <tr>
@@ -511,6 +538,7 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

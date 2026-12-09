@@ -45,18 +45,70 @@ const STORAGE_KEY = 'hotel_astha_pms_v5';
 class PMSStore {
   constructor() {
     this.listeners = new Set();
-    this.propertyId = 'prop_astha_01';
+    let savedPropId = null;
+    let isSuperAdminSession = false;
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        savedPropId = localStorage.getItem('pms_active_property_id');
+        const rawUser = localStorage.getItem('pms_current_user');
+        if (rawUser) {
+          const parsedUser = JSON.parse(rawUser);
+          isSuperAdminSession = Boolean(parsedUser?.isSuperAdmin || parsedUser?.role === 'Super Admin');
+          if (!savedPropId && parsedUser?.propertyId && !isSuperAdminSession) {
+            savedPropId = parsedUser.propertyId;
+          }
+        }
+      }
+    } catch (_) {}
+    this.propertyId = savedPropId || 'prop_astha_01';
     this.cloudStatus = 'CONNECTING'; // 'CONNECTING' | 'LIVE' | 'OFFLINE_CACHE'
     this.unsubscribers = [];
 
     // 1. Instant local load (auth session & baseline memory state)
     this.load();
 
-    // 2. Fetch room types and room data directly from Firebase database
-    this.fetchRoomsAndRoomTypesFromFirebase();
+    // 2. Skip property-level Firestore sync while signed in as Platform Super Admin
+    if (!isSuperAdminSession) {
+      this.fetchRoomsAndRoomTypesFromFirebase();
+      this.initFirebaseSync();
+    }
+  }
 
-    // 3. Initialize Firebase Cloud Firestore synchronization
-    this.initFirebaseSync();
+  isLegacyPrimaryProperty() {
+    return this.propertyId === 'prop_astha_01';
+  }
+
+  getStorageKey() {
+    return this.isLegacyPrimaryProperty() ? STORAGE_KEY : `${STORAGE_KEY}__${this.propertyId}`;
+  }
+
+  setPropertyId(nextPropertyId, propertyMeta = null) {
+    const cleanId = String(nextPropertyId || '').trim();
+    if (!cleanId) return;
+    const changed = cleanId !== this.propertyId;
+    if (changed) {
+      this.unsubscribers.forEach((unsub) => typeof unsub === 'function' && unsub());
+      this.unsubscribers = [];
+      this.propertyId = cleanId;
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          localStorage.setItem('pms_active_property_id', cleanId);
+        }
+      } catch (_) {}
+      this.load();
+    }
+    if (propertyMeta && typeof propertyMeta === 'object') {
+      this.property = { ...(this.property || {}), ...propertyMeta, id: cleanId };
+      if (propertyMeta.name) {
+        this.propertiesList = [propertyMeta.name];
+      }
+      this.save();
+    }
+    if (changed) {
+      this.fetchRoomsAndRoomTypesFromFirebase();
+      this.initFirebaseSync();
+      this.notify();
+    }
   }
 
   load() {
@@ -67,11 +119,13 @@ class PMSStore {
     this.deletedRatePlanIds = new Set();
     this.inFlightDeletes = new Set();
 
+    const activeStorageKey = this.getStorageKey();
+
     // Clean up any stale legacy deleted entities & tombstones from localStorage
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
+      if (typeof window !== 'undefined' && window.localStorage && this.isLegacyPrimaryProperty()) {
         localStorage.removeItem('pms_deleted_entities');
-        const savedRaw = localStorage.getItem(STORAGE_KEY);
+        const savedRaw = localStorage.getItem(activeStorageKey);
         if (savedRaw) {
           const parsedCheck = JSON.parse(savedRaw);
           let changed = false;
@@ -90,20 +144,37 @@ class PMSStore {
             }
           }
           if (changed) {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(parsedCheck));
+            localStorage.setItem(activeStorageKey, JSON.stringify(parsedCheck));
           }
         }
       }
     } catch (_) {}
 
     const authSaved = localStorage.getItem('pms_is_authenticated');
+    const isSuperAdminFlag = localStorage.getItem('pms_is_super_admin') === 'true';
     let savedSessionUser = null;
     try {
       const rawUser = localStorage.getItem('pms_current_user');
       if (rawUser) savedSessionUser = JSON.parse(rawUser);
     } catch (_) {}
 
-    if (savedSessionUser && (savedSessionUser.name === 'Astha India' || savedSessionUser.name === 'HOTEL NIVASA' || savedSessionUser.role === 'Owner')) {
+    if (authSaved === 'true' && isSuperAdminFlag && (!savedSessionUser || !savedSessionUser.isSuperAdmin)) {
+      savedSessionUser = {
+        id: 'usr_super_admin',
+        uid: 'usr_super_admin',
+        staffId: 'SUPER-ADMIN',
+        name: 'Platform Super Admin',
+        email: 'superadmin@hotelpms.pro',
+        loginEmail: 'superadmin@hotelpms.pro',
+        role: 'Super Admin',
+        initials: 'SA',
+        status: 'ACTIVE',
+        isSuperAdmin: true,
+        permissions: { allowAll: true }
+      };
+    }
+
+    if (!isSuperAdminFlag && this.isLegacyPrimaryProperty() && savedSessionUser && (savedSessionUser.name === 'Astha India' || savedSessionUser.name === 'HOTEL NIVASA' || savedSessionUser.role === 'Owner')) {
       savedSessionUser.name = 'HOTEL NIVASA';
       savedSessionUser.initials = 'HN';
       if (savedSessionUser.email === 'owner@hotelastha.com' || savedSessionUser.email === 'owner@hotelnivasa.com') {
@@ -114,25 +185,113 @@ class PMSStore {
       } catch (_) {}
     }
 
-    this.isAuthenticated = authSaved === 'true';
+    this.isAuthenticated = authSaved === 'true' && Boolean(savedSessionUser && (savedSessionUser.id || savedSessionUser.email || savedSessionUser.staffId));
     this.currentUser = this.isAuthenticated ? savedSessionUser : null;
-    if (this.currentUser && (this.currentUser.name === 'Astha India' || this.currentUser.name === 'HOTEL NIVASA' || this.currentUser.role === 'Owner')) {
+    if (!isSuperAdminFlag && this.isLegacyPrimaryProperty() && this.currentUser && (this.currentUser.name === 'Astha India' || this.currentUser.name === 'HOTEL NIVASA' || this.currentUser.role === 'Owner')) {
       this.currentUser.name = 'HOTEL NIVASA';
       this.currentUser.initials = 'HN';
     }
 
     // Room types & Rooms: Initialized in-memory only; authoritative data comes directly from Firebase
-    this.roomTypes = initialRoomTypes.map((rt) => ({ ...rt }));
+    this.roomTypes = this.isLegacyPrimaryProperty() ? initialRoomTypes.map((rt) => ({ ...rt })) : [];
     this.rooms = [];
     this.canonicalizeRoomsAndRoomTypes();
 
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = localStorage.getItem(activeStorageKey);
     if (saved) {
+      if (!this.isLegacyPrimaryProperty()) {
+        try {
+          const parsed = JSON.parse(saved);
+          this.deletedReservationIds = new Set(parsed.deletedReservationIds || []);
+          this.deletedTeamMemberIds = new Set(parsed.deletedTeamMemberIds || []);
+          this.deletedRatePlanIds = new Set(parsed.deletedRatePlanIds || []);
+          this.property = parsed.property || {
+            id: this.propertyId,
+            name: 'My Hotel',
+            legalName: 'My Hotel',
+            tradeName: 'My Hotel',
+            initials: 'MH',
+            businessDate: getTodayIsoDate(),
+            checkInTime: '14:00',
+            checkOutTime: '11:00',
+            currency: 'INR'
+          };
+          const todayStr = getTodayIsoDate();
+          if (!this.property.businessDate || this.property.businessDate < todayStr) {
+            this.property.businessDate = todayStr;
+          }
+          this.mealPlans = Array.isArray(parsed.mealPlans) ? parsed.mealPlans : [];
+          this.ratePlans = Array.isArray(parsed.ratePlans) ? parsed.ratePlans : [];
+          this.reservations = Array.isArray(parsed.reservations) ? parsed.reservations : [];
+          this.folios = parsed.folios || {};
+          this.announcements = Array.isArray(parsed.announcements) ? parsed.announcements : [];
+          this.otaChannels = Array.isArray(parsed.otaChannels) ? parsed.otaChannels : [];
+          const legacyDemoIds = new Set(['usr_owner', 'usr_gm', 'usr_frontdesk', 'usr_hk', 'usr_audit']);
+          this.teamMembers = Array.isArray(parsed.teamMembers)
+            ? parsed.teamMembers.filter((tm) => tm && !legacyDemoIds.has(tm.id))
+            : [];
+          this.nightAudits = Array.isArray(parsed.nightAudits) ? parsed.nightAudits : [];
+          this.auditTrail = Array.isArray(parsed.auditTrail) ? parsed.auditTrail : [];
+          this.cleaningHistory = Array.isArray(parsed.cleaningHistory) ? parsed.cleaningHistory : [];
+          this.stopouts = parsed.stopouts || {};
+          this.dailyRates = parsed.dailyRates || { base: {}, extra_adult: {}, extra_child: {}, min_nights: {} };
+          this.restrictions = parsed.restrictions || {};
+          this.rateMatrixUpdatedAt = parsed.rateMatrixUpdatedAt || null;
+          this.maintenanceBlocks = Array.isArray(parsed.maintenanceBlocks) ? parsed.maintenanceBlocks : [];
+          this.taxRules = Array.isArray(parsed.taxRules) && parsed.taxRules.length > 0
+            ? parsed.taxRules
+            : JSON.parse(JSON.stringify(initialTaxRules));
+          setActiveTaxRules(this.taxRules);
+          this.serviceCharges = Array.isArray(parsed.serviceCharges) ? parsed.serviceCharges : [];
+          this.propertiesList = [this.property.name || 'My Hotel'];
+          this.invitationTokens = Array.isArray(parsed.invitationTokens) ? parsed.invitationTokens : [];
+          if (
+            this.currentUser &&
+            !this.currentUser.isSuperAdmin &&
+            (this.currentUser.id === 'usr_owner' ||
+              this.currentUser.email === 'info@hotelnivasa.com' ||
+              this.currentUser.name === 'HOTEL NIVASA' ||
+              (this.currentUser.propertyId && this.currentUser.propertyId !== this.propertyId))
+          ) {
+            const propOwner = this.teamMembers.find((m) => m && m.role === 'Owner');
+            if (propOwner) {
+              this.currentUser = {
+                ...this.currentUser,
+                id: propOwner.id || this.currentUser.id,
+                uid: propOwner.uid || propOwner.id || this.currentUser.uid,
+                staffId: propOwner.staffId || this.currentUser.staffId || '',
+                propertyId: this.propertyId,
+                name: propOwner.name || this.property.name || 'Owner',
+                email: propOwner.email || propOwner.loginEmail || this.property.email || '',
+                loginEmail: propOwner.loginEmail || propOwner.email || '',
+                initials: propOwner.initials || this.property.initials || 'OW',
+                avatarUrl: propOwner.avatarUrl || this.property.ownerAvatarUrl || '',
+                properties: propOwner.properties || [this.property.name || 'My Hotel']
+              };
+            } else if (this.property?.name && this.property.name !== 'HOTEL NIVASA') {
+              this.currentUser = {
+                ...this.currentUser,
+                propertyId: this.propertyId,
+                name: this.property.name,
+                email: this.property.email || '',
+                initials: this.property.initials || 'OW',
+                avatarUrl: this.property.ownerAvatarUrl || '',
+                properties: [this.property.name]
+              };
+            }
+            try {
+              localStorage.setItem('pms_current_user', JSON.stringify(this.currentUser));
+            } catch (_) {}
+          }
+          return;
+        } catch (e) {
+          console.warn('Failed to parse tenant PMS state, initializing blank tenant.', e);
+          this.resetToBlankTenant();
+          return;
+        }
+      }
       try {
         const parsed = JSON.parse(saved);
-        if (parsed.isAuthenticated === true && authSaved === null && (savedSessionUser || parsed.currentUser)) {
-          this.isAuthenticated = true;
-        }
         (parsed.deletedReservationIds || []).forEach((id) => this.deletedReservationIds.add(String(id)));
         (parsed.deletedTeamMemberIds || []).forEach((id) => this.deletedTeamMemberIds.add(String(id)));
         (parsed.deletedRatePlanIds || []).forEach((id) => this.deletedRatePlanIds.add(String(id)));
@@ -376,9 +535,7 @@ class PMSStore {
             properties: (tm.properties || ['HOTEL NIVASA']).map(p => (p === 'HOTEL ASTHA' || p === 'Hotel Astha') ? 'HOTEL NIVASA' : p).filter(p => p !== 'HOTEL ASTHA RESORT')
           }));
         }
-        this.currentUser = this.isAuthenticated
-          ? (savedSessionUser || parsed.currentUser || null)
-          : null;
+        this.currentUser = this.isAuthenticated ? savedSessionUser : null;
         this.syncCurrentUserWithTeamMembers();
         this.invitationTokens = parsed.invitationTokens || [];
         const obsoleteRatePlanKeys = new Set(['rp_test_plan', 'test plan', '132']);
@@ -420,10 +577,43 @@ class PMSStore {
         console.warn('Failed to parse saved PMS state, resetting to defaults.', e);
       }
     }
-    this.resetToDefaults();
+    if (this.isLegacyPrimaryProperty()) {
+      this.resetToDefaults();
+    } else {
+      this.resetToBlankTenant();
+    }
   }
 
   canonicalizeRoomsAndRoomTypes() {
+    if (!this.isLegacyPrimaryProperty()) {
+      this.roomTypes = (this.roomTypes || []).filter((rt) => rt && !(this.inFlightDeletes && this.inFlightDeletes.has(String(rt.id))));
+      this.rooms = (this.rooms || []).map((rm) => {
+        const docId = String(rm.id || `rm_${rm.roomNumber}`).trim();
+        const cleanNum = String(rm.roomNumber || docId).replace(/^rm_/, '').trim();
+        const matchedRt = (this.roomTypes || []).find((rt) =>
+          rt.id === rm.roomTypeId ||
+          (rm.roomTypeName && rt.name?.toLowerCase() === String(rm.roomTypeName).toLowerCase())
+        );
+        return {
+          ...rm,
+          id: docId,
+          roomNumber: cleanNum,
+          roomTypeId: matchedRt ? matchedRt.id : (rm.roomTypeId || ''),
+          roomTypeName: matchedRt ? matchedRt.name : (rm.roomTypeName || rm.roomType || 'Room'),
+          roomType: matchedRt ? matchedRt.name : (rm.roomType || rm.roomTypeName || 'Room'),
+          floor: rm.floor || cleanNum.charAt(0) || '1',
+          status: rm.status || 'clean',
+          operational: rm.operational || 'available',
+          notes: rm.notes || 'Ready for check-in'
+        };
+      });
+      this.rooms = this.dedupeRoomsByNumber(this.rooms, false);
+      this.rooms.sort((a, b) =>
+        String(a.roomNumber || '').localeCompare(String(b.roomNumber || ''), undefined, { numeric: true })
+      );
+      return this.rooms;
+    }
+
     // 1. Filter out obsolete room types (Ultra Premium, Premium, Standard, Normal)
     const obsoleteRtKeys = new Set([
       'rt_standard', 'rt_normal', 'rt_ultra_premium', 'rt_premium',
@@ -842,6 +1032,49 @@ class PMSStore {
     });
   }
 
+  resetToBlankTenant(propertyMeta = {}) {
+    this.deletedReservationIds = new Set();
+    this.deletedTeamMemberIds = new Set();
+    this.deletedRatePlanIds = new Set();
+    const hotelName = propertyMeta.name || 'My Hotel';
+    const initials = propertyMeta.initials || hotelName.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'MH';
+    this.property = {
+      id: this.propertyId,
+      name: hotelName,
+      legalName: hotelName,
+      tradeName: hotelName,
+      tagline: hotelName,
+      initials,
+      businessDate: getTodayIsoDate(),
+      checkInTime: '14:00',
+      checkOutTime: '11:00',
+      currency: 'INR',
+      ...propertyMeta
+    };
+    this.roomTypes = [];
+    this.rooms = [];
+    this.mealPlans = [];
+    this.ratePlans = [];
+    this.reservations = [];
+    this.folios = {};
+    this.announcements = [];
+    this.otaChannels = [];
+    this.teamMembers = [];
+    this.nightAudits = [];
+    this.auditTrail = [];
+    this.cleaningHistory = [];
+    this.taxRules = JSON.parse(JSON.stringify(initialTaxRules));
+    setActiveTaxRules(this.taxRules);
+    this.serviceCharges = [];
+    this.stopouts = {};
+    this.dailyRates = { base: {}, extra_adult: {}, extra_child: {}, min_nights: {} };
+    this.restrictions = {};
+    this.maintenanceBlocks = [];
+    this.propertiesList = [hotelName];
+    this.invitationTokens = [];
+    this.save();
+  }
+
   resetToDefaults() {
     this.deletedReservationIds = new Set();
     this.property = { ...initialProperty, businessDate: getTodayIsoDate() };
@@ -915,13 +1148,16 @@ class PMSStore {
       deletedRoomIds: [],
       deletedRoomTypeIds: []
     };
+    const activeStorageKey = this.getStorageKey();
     try {
       if (this.isAuthenticated && this.currentUser) {
         localStorage.setItem('pms_is_authenticated', 'true');
         localStorage.setItem('pms_current_user', JSON.stringify(this.currentUser));
       }
-      localStorage.removeItem('pms_deleted_entities');
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      if (this.isLegacyPrimaryProperty()) {
+        localStorage.removeItem('pms_deleted_entities');
+      }
+      localStorage.setItem(activeStorageKey, JSON.stringify(payload));
     } catch (e) {
       console.warn('LocalStorage write warning:', e);
       if (typeof window !== 'undefined' && window.localStorage) {
@@ -930,7 +1166,9 @@ class PMSStore {
             const k = localStorage.key(i);
             if (
               k &&
+              k !== activeStorageKey &&
               k !== STORAGE_KEY &&
+              k !== 'pms_active_property_id' &&
               k !== 'pms_is_authenticated' &&
               k !== 'pms_current_user'
             ) {
@@ -938,7 +1176,7 @@ class PMSStore {
             }
           }
           payload.auditTrail = (payload.auditTrail || []).slice(0, 20);
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+          localStorage.setItem(activeStorageKey, JSON.stringify(payload));
         } catch (_) {}
       }
     }
@@ -1102,8 +1340,10 @@ class PMSStore {
 
   async initFirebaseSync() {
     try {
-      // 1. Ensure property seed exists in Cloud Firestore
-      await checkAndSeedFirestore(this.propertyId, false);
+      // 1. Only seed demo property data for the legacy primary property
+      if (this.isLegacyPrimaryProperty()) {
+        await checkAndSeedFirestore(this.propertyId, false);
+      }
 
       // Clean up any existing listeners
       this.unsubscribers.forEach((unsub) => typeof unsub === 'function' && unsub());
@@ -1326,8 +1566,8 @@ class PMSStore {
         roomsCol,
         async (snapshot) => {
           let docs = snapshot.docs;
-          // Fallback to root rooms collection if subcollection is empty
-          if (snapshot.empty) {
+          // Fallback to root rooms collection ONLY for legacy primary property
+          if (snapshot.empty && this.isLegacyPrimaryProperty()) {
             try {
               const rootSnap = await getDocs(collection(db, 'rooms'));
               if (!rootSnap.empty) {
@@ -1535,25 +1775,27 @@ class PMSStore {
             const cloudProp = snapshot.data();
             this.property = { ...this.property, ...cloudProp };
             let propNeedsSync = false;
-            if (!this.property.name || this.property.name === 'HOTEL ASTHA' || this.property.name === 'Hotel Astha' || this.property.name === 'Astha') {
-              this.property.name = 'HOTEL NIVASA';
-              propNeedsSync = true;
-            }
-            if (!this.property.tagline || this.property.tagline === 'HOTEL ASTHA' || this.property.tagline === 'Hotel Astha' || this.property.tagline === 'Astha') {
-              this.property.tagline = 'HOTEL NIVASA';
-              propNeedsSync = true;
-            }
-            if (!this.property.legalName || this.property.legalName === 'HOTEL ASTHA' || this.property.legalName === 'Hotel Astha' || this.property.legalName === 'Astha') {
-              this.property.legalName = 'HOTEL NIVASA';
-              propNeedsSync = true;
-            }
-            if (!this.property.tradeName || this.property.tradeName === 'HOTEL ASTHA' || this.property.tradeName === 'Hotel Astha' || this.property.tradeName === 'Astha') {
-              this.property.tradeName = 'HOTEL NIVASA';
-              propNeedsSync = true;
-            }
-            if (!this.property.initials || this.property.initials === 'HA' || this.property.initials === 'AI') {
-              this.property.initials = 'HN';
-              propNeedsSync = true;
+            if (this.isLegacyPrimaryProperty()) {
+              if (!this.property.name || this.property.name === 'HOTEL ASTHA' || this.property.name === 'Hotel Astha' || this.property.name === 'Astha') {
+                this.property.name = 'HOTEL NIVASA';
+                propNeedsSync = true;
+              }
+              if (!this.property.tagline || this.property.tagline === 'HOTEL ASTHA' || this.property.tagline === 'Hotel Astha' || this.property.tagline === 'Astha') {
+                this.property.tagline = 'HOTEL NIVASA';
+                propNeedsSync = true;
+              }
+              if (!this.property.legalName || this.property.legalName === 'HOTEL ASTHA' || this.property.legalName === 'Hotel Astha' || this.property.legalName === 'Astha') {
+                this.property.legalName = 'HOTEL NIVASA';
+                propNeedsSync = true;
+              }
+              if (!this.property.tradeName || this.property.tradeName === 'HOTEL ASTHA' || this.property.tradeName === 'Hotel Astha' || this.property.tradeName === 'Astha') {
+                this.property.tradeName = 'HOTEL NIVASA';
+                propNeedsSync = true;
+              }
+              if (!this.property.initials || this.property.initials === 'HA' || this.property.initials === 'AI') {
+                this.property.initials = 'HN';
+                propNeedsSync = true;
+              }
             }
             if (propNeedsSync) {
               this.syncDocToFirestore('', this.propertyId, this.property);
@@ -1607,11 +1849,14 @@ class PMSStore {
       const unsubTm = onSnapshot(
         tmCol,
         (snapshot) => {
+          const isLegacyProp = this.isLegacyPrimaryProperty();
+          const defaultPropName = isLegacyProp ? 'HOTEL NIVASA' : (this.property?.name || 'My Hotel');
           const cloudTm = snapshot.docs.map((d) => {
             const data = d.data() || {};
-            const props = (data.properties && data.properties.length > 0 ? data.properties : ['HOTEL NIVASA']).map((p) =>
-              p === 'HOTEL ASTHA' || p === 'Hotel Astha' ? 'HOTEL NIVASA' : p
-            );
+            const rawProps = data.properties && data.properties.length > 0 ? data.properties : [defaultPropName];
+            const props = isLegacyProp
+              ? rawProps.map((p) => (p === 'HOTEL ASTHA' || p === 'Hotel Astha' ? 'HOTEL NIVASA' : p))
+              : rawProps;
             return { id: d.id, ...data, _firestoreDocId: d.id, properties: props };
           });
           const deletedTm = this.deletedTeamMemberIds || new Set();
@@ -1633,7 +1878,7 @@ class PMSStore {
               map.set(key, tm);
             }
           });
-          (this.teamMembers || initialTeamMembers).forEach((tm) => {
+          (this.teamMembers || (isLegacyProp ? initialTeamMembers : [])).forEach((tm) => {
             if (isTmDeleted(tm)) return;
             const key = tm.id || tm.staffId || tm.email;
             if (key) {
@@ -1642,15 +1887,17 @@ class PMSStore {
               }
             }
           });
-          (initialTeamMembers || []).forEach((tm) => {
-            if (isTmDeleted(tm)) return;
-            const key = tm.id || tm.staffId || tm.email;
-            if (key) {
-              if (!map.has(key)) map.set(key, tm);
-            }
-          });
+          if (isLegacyProp) {
+            (initialTeamMembers || []).forEach((tm) => {
+              if (isTmDeleted(tm)) return;
+              const key = tm.id || tm.staffId || tm.email;
+              if (key) {
+                if (!map.has(key)) map.set(key, tm);
+              }
+            });
+          }
           this.teamMembers = Array.from(map.values()).map((tm) =>
-            tm && (tm.role === 'Owner' || tm.email === 'owner@hotelastha.com' || tm.email === 'owner@hotelnivasa.com')
+            isLegacyProp && tm && (tm.role === 'Owner' || tm.email === 'owner@hotelastha.com' || tm.email === 'owner@hotelnivasa.com')
               ? { ...tm, email: (tm.email === 'owner@hotelastha.com' || tm.email === 'owner@hotelnivasa.com') ? 'info@hotelnivasa.com' : tm.email }
               : tm
           );
@@ -1838,7 +2085,7 @@ class PMSStore {
 
       // 2. Process Physical Rooms from Firebase
       let rmDocs = rmSnap && !rmSnap.empty ? rmSnap.docs : [];
-      if (rmDocs.length === 0) {
+      if (rmDocs.length === 0 && this.isLegacyPrimaryProperty()) {
         try {
           const rootSnap = await getDocs(collection(db, 'rooms')).catch(() => null);
           if (rootSnap && !rootSnap.empty) rmDocs = rootSnap.docs;
@@ -2009,11 +2256,14 @@ class PMSStore {
 
       // 4. Team Members
       if (tmSnap && !tmSnap.empty) {
+        const isLegacyProp = this.isLegacyPrimaryProperty();
+        const defaultPropName = isLegacyProp ? 'HOTEL NIVASA' : (this.property?.name || 'My Hotel');
         const cloudTm = tmSnap.docs.map((d) => {
           const data = d.data() || {};
-          const props = (data.properties && data.properties.length > 0 ? data.properties : ['HOTEL NIVASA']).map((p) =>
-            p === 'HOTEL ASTHA' || p === 'Hotel Astha' ? 'HOTEL NIVASA' : p
-          );
+          const rawProps = data.properties && data.properties.length > 0 ? data.properties : [defaultPropName];
+          const props = isLegacyProp
+            ? rawProps.map((p) => (p === 'HOTEL ASTHA' || p === 'Hotel Astha' ? 'HOTEL NIVASA' : p))
+            : rawProps;
           return { id: d.id, ...data, _firestoreDocId: d.id, properties: props };
         });
         const deletedTm = this.deletedTeamMemberIds || new Set();
@@ -2047,7 +2297,7 @@ class PMSStore {
         this.teamMembers = Array.from(map.values())
           .filter((m) => m && m.id !== 'usr_02' && m.name !== 'Shankar L')
           .map((tm) =>
-            tm.role === 'Owner' && (tm.email === 'owner@hotelastha.com' || tm.email === 'owner@hotelnivasa.com')
+            isLegacyProp && tm.role === 'Owner' && (tm.email === 'owner@hotelastha.com' || tm.email === 'owner@hotelnivasa.com')
               ? { ...tm, email: 'info@hotelnivasa.com' }
               : tm
           );
@@ -2167,11 +2417,13 @@ class PMSStore {
         const propRef = doc(db, 'properties', this.propertyId);
         await setDoc(propRef, payload, { merge: true });
 
-        // Also update settings/property_config for global settings resolution
-        try {
-          const configRef = doc(db, 'settings', 'property_config');
-          await setDoc(configRef, payload, { merge: true });
-        } catch (_) {}
+        // Also update settings/property_config for legacy primary property only
+        if (this.isLegacyPrimaryProperty()) {
+          try {
+            const configRef = doc(db, 'settings', 'property_config');
+            await setDoc(configRef, payload, { merge: true });
+          } catch (_) {}
+        }
 
         console.info(`🔥 [Firebase Cloud] Synced property master config for ${this.propertyId}`);
         return;
@@ -2254,8 +2506,8 @@ class PMSStore {
       const nestedRef = doc(db, 'properties', this.propertyId, collectionName, String(docId));
       await setDoc(nestedRef, payload, { merge: true });
 
-      // 2. Also keep root collection mirror updated with exact info for rooms, roomTypes, reservations, and nightAudits
-      if (['rooms', 'roomTypes', 'reservations', 'nightAudits'].includes(collectionName)) {
+      // 2. Only keep root collection mirror updated for the legacy primary property
+      if (this.isLegacyPrimaryProperty() && ['rooms', 'roomTypes', 'reservations', 'nightAudits'].includes(collectionName)) {
         try {
           const rootRef = doc(db, collectionName, String(docId));
           await setDoc(rootRef, payload, { merge: true });
@@ -2357,11 +2609,16 @@ class PMSStore {
 
     try {
       const nestedRef = doc(db, 'properties', this.propertyId, collectionName, cleanDocId);
-      const rootRef = doc(db, collectionName, cleanDocId);
-      await Promise.allSettled([
-        deleteDoc(nestedRef).catch((e) => console.warn(`[Firebase] Could not delete nested ${collectionName}/${cleanDocId}:`, e.message)),
-        deleteDoc(rootRef).catch((e) => console.warn(`[Firebase] Could not delete root ${collectionName}/${cleanDocId}:`, e.message))
-      ]);
+      const deleteTasks = [
+        deleteDoc(nestedRef).catch((e) => console.warn(`[Firebase] Could not delete nested ${collectionName}/${cleanDocId}:`, e.message))
+      ];
+      if (this.isLegacyPrimaryProperty()) {
+        const rootRef = doc(db, collectionName, cleanDocId);
+        deleteTasks.push(
+          deleteDoc(rootRef).catch((e) => console.warn(`[Firebase] Could not delete root ${collectionName}/${cleanDocId}:`, e.message))
+        );
+      }
+      await Promise.allSettled(deleteTasks);
       console.info(`🔥 [Firebase Cloud] Deleted ${collectionName}/${cleanDocId}`);
     } catch (err) {
       console.warn(`[Firebase Sync Note] Could not delete ${collectionName}/${cleanDocId}:`, err.message);
@@ -2441,26 +2698,28 @@ class PMSStore {
         });
       } catch (_) {}
 
-      // 2. Sweep root collection 'rooms'
-      try {
-        const rootSnap = await getDocs(collection(db, 'rooms'));
-        rootSnap.forEach((d) => {
-          const data = d.data() || {};
-          const dIdLower = String(d.id || '').trim().toLowerCase();
-          const dataIdLower = String(data.id || '').trim().toLowerCase();
-          const dataNumKey = String(data.roomNumber || data.id || d.id || '')
-            .trim()
-            .toLowerCase()
-            .replace(/^rm_/, '');
-          if (
-            (cleanId && (dIdLower === cleanId || dataIdLower === cleanId)) ||
-            (cleanNum && (dataNumKey === cleanNum || dIdLower === `rm_${cleanNum}` || dIdLower === cleanNum))
-          ) {
-            batch.delete(d.ref);
-            count++;
-          }
-        });
-      } catch (_) {}
+      // 2. Sweep root collection 'rooms' ONLY for legacy primary property
+      if (this.isLegacyPrimaryProperty()) {
+        try {
+          const rootSnap = await getDocs(collection(db, 'rooms'));
+          rootSnap.forEach((d) => {
+            const data = d.data() || {};
+            const dIdLower = String(d.id || '').trim().toLowerCase();
+            const dataIdLower = String(data.id || '').trim().toLowerCase();
+            const dataNumKey = String(data.roomNumber || data.id || d.id || '')
+              .trim()
+              .toLowerCase()
+              .replace(/^rm_/, '');
+            if (
+              (cleanId && (dIdLower === cleanId || dataIdLower === cleanId)) ||
+              (cleanNum && (dataNumKey === cleanNum || dIdLower === `rm_${cleanNum}` || dIdLower === cleanNum))
+            ) {
+              batch.delete(d.ref);
+              count++;
+            }
+          });
+        } catch (_) {}
+      }
 
       if (count > 0) {
         await batch.commit();
@@ -2502,26 +2761,28 @@ class PMSStore {
         }
       });
 
-      // Also clean root roomTypes collection if present
-      try {
-        const rootSnap = await getDocs(collection(db, 'roomTypes'));
-        rootSnap.forEach((d) => {
-          const data = d.data() || {};
-          const dIdLower = String(d.id || '').trim().toLowerCase();
-          const dataIdLower = String(data.id || '').trim().toLowerCase();
-          const dataCodeLower = String(data.code || '').trim().toLowerCase();
-          const dataNameLower = String(data.name || '').trim().toLowerCase();
-          if (
-            aliases.has(dIdLower) ||
-            aliases.has(dataIdLower) ||
-            aliases.has(dataCodeLower) ||
-            aliases.has(dataNameLower)
-          ) {
-            batch.delete(d.ref);
-            count++;
-          }
-        });
-      } catch (_) {}
+      // Also clean root roomTypes collection ONLY for legacy primary property
+      if (this.isLegacyPrimaryProperty()) {
+        try {
+          const rootSnap = await getDocs(collection(db, 'roomTypes'));
+          rootSnap.forEach((d) => {
+            const data = d.data() || {};
+            const dIdLower = String(d.id || '').trim().toLowerCase();
+            const dataIdLower = String(data.id || '').trim().toLowerCase();
+            const dataCodeLower = String(data.code || '').trim().toLowerCase();
+            const dataNameLower = String(data.name || '').trim().toLowerCase();
+            if (
+              aliases.has(dIdLower) ||
+              aliases.has(dataIdLower) ||
+              aliases.has(dataCodeLower) ||
+              aliases.has(dataNameLower)
+            ) {
+              batch.delete(d.ref);
+              count++;
+            }
+          });
+        } catch (_) {}
+      }
 
       if (count > 0) {
         await batch.commit();
@@ -2547,10 +2808,19 @@ class PMSStore {
 
   // --- AUDIT TRAIL ---
 
-  logAudit(action, entity, entityId, details, actor = 'HOTEL NIVASA', meta = {}) {
+  logAudit(action, entity, entityId, details, actor = '', meta = {}) {
     const now = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     const timestamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+    const defaultActor =
+      this.currentUser?.name ||
+      this.property?.name ||
+      (this.isLegacyPrimaryProperty() ? 'HOTEL NIVASA' : 'Staff');
+    const resolvedActor =
+      actor && !(actor === 'HOTEL NIVASA' && !this.isLegacyPrimaryProperty())
+        ? actor
+        : defaultActor;
 
     const fallbackRef = entity === 'RESERVATION' ? entityId : (meta?.bookingReference || meta?.reservationId || '');
     const resolvedResId = meta?.reservationId || fallbackRef;
@@ -2560,8 +2830,8 @@ class PMSStore {
       id: `at_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       timestamp,
       createdAtMs: now.getTime(),
-      actor: actor || 'HOTEL NIVASA',
-      userName: actor || 'HOTEL NIVASA',
+      actor: resolvedActor,
+      userName: resolvedActor,
       action,
       entity,
       entityId,
@@ -2595,7 +2865,7 @@ class PMSStore {
   addAnnouncement(note) {
     if (!this.announcements) this.announcements = [];
     this.announcements.unshift(note);
-    this.logAudit('CREATE_ANNOUNCEMENT', 'ANNOUNCEMENT', note.id, `Created staff note: "${note.message.substring(0, 30)}..."`, note.author || 'HOTEL NIVASA');
+    this.logAudit('CREATE_ANNOUNCEMENT', 'ANNOUNCEMENT', note.id, `Created staff note: "${note.message.substring(0, 30)}..."`, note.author || '');
     this.save();
     this.syncDocToFirestore('announcements', note.id, note);
   }
@@ -2603,7 +2873,7 @@ class PMSStore {
   deleteAnnouncement(noteId) {
     if (!this.announcements) this.announcements = [];
     this.announcements = this.announcements.filter((n) => n.id !== noteId);
-    this.logAudit('DELETE_ANNOUNCEMENT', 'ANNOUNCEMENT', noteId, 'Deleted staff note', 'HOTEL NIVASA');
+    this.logAudit('DELETE_ANNOUNCEMENT', 'ANNOUNCEMENT', noteId, 'Deleted staff note');
     this.save();
     this.deleteDocFromFirestore('announcements', noteId);
   }
@@ -5561,6 +5831,10 @@ class PMSStore {
       return;
     }
 
+    if (cur.isSuperAdmin || cur.role === 'Super Admin') {
+      return;
+    }
+
     const curEmail = String(cur.email || cur.loginEmail || '').trim().toLowerCase();
     const curStaffId = String(cur.staffId || '').trim().toLowerCase();
     const curName = String(cur.name || '').trim();
@@ -5619,23 +5893,80 @@ class PMSStore {
       const liveRole = liveMember.role || cur.role || 'Front Desk / Receptionist';
       const defaultPerms = rolePresets[liveRole] || rolePresets['Front Desk / Receptionist'];
 
+      const isLegacyProp = this.isLegacyPrimaryProperty();
+      const propFallbackName = isLegacyProp ? 'HOTEL NIVASA' : (this.property?.name || 'Owner');
+      const propFallbackInitials = isLegacyProp ? 'HN' : (this.property?.initials || 'OW');
+      const resolvedMemberName = isLegacyProp && liveMember.name === 'Astha India'
+        ? 'HOTEL NIVASA'
+        : (liveMember.name || (liveRole === 'Owner' ? propFallbackName : cur.name));
+      const resolvedMemberInitials = isLegacyProp && (liveRole === 'Owner' || liveMember.initials === 'AI')
+        ? (liveMember.initials && liveMember.initials !== 'AI' ? liveMember.initials : 'HN')
+        : (liveMember.initials || cur.initials || propFallbackInitials);
+
       this.currentUser = {
         ...cur,
         id: liveMember.id || cur.id,
         uid: liveMember.uid || liveMember.id || cur.uid || cur.id,
         staffId: liveMember.staffId || cur.staffId || '',
-        name: liveMember.name === 'Astha India' ? 'HOTEL NIVASA' : (liveMember.name || (liveRole === 'Owner' ? 'HOTEL NIVASA' : cur.name)),
-        initials: (liveRole === 'Owner' || liveMember.initials === 'AI') ? (liveMember.initials && liveMember.initials !== 'AI' ? liveMember.initials : 'HN') : (liveMember.initials || cur.initials || 'ST'),
-        avatarUrl: liveMember.avatarUrl || cur.avatarUrl || (liveRole === 'Owner' ? (this.property?.ownerAvatarUrl || '') : ''),
+        propertyId: liveMember.propertyId || this.propertyId,
+        name: resolvedMemberName,
+        initials: resolvedMemberInitials,
+        avatarUrl: liveMember.avatarUrl || (!isLegacyProp && cur.propertyId && cur.propertyId !== this.propertyId ? '' : cur.avatarUrl) || (liveRole === 'Owner' ? (this.property?.ownerAvatarUrl || '') : ''),
         email: liveMember.email || liveMember.loginEmail || cur.email,
         loginEmail: liveMember.loginEmail || liveMember.email || cur.loginEmail,
         role: liveRole,
         status: 'ACTIVE',
-        properties: liveMember.properties || cur.properties || ['HOTEL NIVASA'],
+        properties: liveMember.properties || cur.properties || [propFallbackName],
         permissions: liveMember.permissions
           ? JSON.parse(JSON.stringify(liveMember.permissions))
           : JSON.parse(JSON.stringify(cur.permissions || defaultPerms))
       };
+      try {
+        localStorage.setItem('pms_current_user', JSON.stringify(this.currentUser));
+      } catch (e) {}
+      return;
+    }
+
+    // If logged into a non-legacy hotel but currentUser still holds stale HOTEL NIVASA / another property's data,
+    // replace it with this property's own Owner or property details immediately.
+    if (
+      !this.isLegacyPrimaryProperty() &&
+      !cur.isSuperAdmin &&
+      (cur.id === 'usr_owner' ||
+        curEmail === 'info@hotelnivasa.com' ||
+        cur.name === 'HOTEL NIVASA' ||
+        (cur.propertyId && cur.propertyId !== this.propertyId))
+    ) {
+      const propOwner = (this.teamMembers || []).find((m) => m && m.role === 'Owner');
+      if (propOwner) {
+        this.currentUser = {
+          ...cur,
+          id: propOwner.id || cur.id,
+          uid: propOwner.uid || propOwner.id || cur.uid,
+          staffId: propOwner.staffId || cur.staffId || '',
+          propertyId: this.propertyId,
+          name: propOwner.name || this.property?.name || 'Owner',
+          email: propOwner.email || propOwner.loginEmail || this.property?.email || '',
+          loginEmail: propOwner.loginEmail || propOwner.email || '',
+          initials: propOwner.initials || this.property?.initials || 'OW',
+          avatarUrl: propOwner.avatarUrl || this.property?.ownerAvatarUrl || '',
+          role: propOwner.role || 'Owner',
+          properties: propOwner.properties || [this.property?.name || 'My Hotel'],
+          permissions: propOwner.permissions
+            ? JSON.parse(JSON.stringify(propOwner.permissions))
+            : cur.permissions
+        };
+      } else if (this.property?.name && this.property.name !== 'HOTEL NIVASA') {
+        this.currentUser = {
+          ...cur,
+          propertyId: this.propertyId,
+          name: this.property.name,
+          email: this.property.email || '',
+          initials: this.property.initials || 'OW',
+          avatarUrl: this.property.ownerAvatarUrl || '',
+          properties: [this.property.name]
+        };
+      }
       try {
         localStorage.setItem('pms_current_user', JSON.stringify(this.currentUser));
       } catch (e) {}
@@ -5710,12 +6041,16 @@ class PMSStore {
     const rolePresets = getRoleDefaultPermissions();
     const defaultPerms = rolePresets[userRole] || rolePresets['Front Desk / Receptionist'];
 
-    this.currentUser = {
+      const isLegacyProp = this.isLegacyPrimaryProperty();
+      const propFallbackName = isLegacyProp ? 'HOTEL NIVASA' : (this.property?.name || 'Owner');
+      this.currentUser = {
       id: merged.id || `usr_${Date.now()}`,
       uid: merged.uid || merged.id || `usr_${Date.now()}`,
       staffId: merged.staffId || '',
+      isSuperAdmin: Boolean(merged.isSuperAdmin || userRole === 'Super Admin'),
+      propertyId: merged.propertyId || this.propertyId,
       avatarUrl: merged.avatarUrl || (userRole === 'Owner' ? (this.property?.ownerAvatarUrl || '') : ''),
-      name: merged.name || (isExplicitOwner ? 'HOTEL NIVASA' : cleanEmail.split('@')[0] || 'Staff'),
+      name: merged.name || (isExplicitOwner ? propFallbackName : cleanEmail.split('@')[0] || 'Staff'),
       email: merged.email || merged.loginEmail || '',
       loginEmail: merged.loginEmail || merged.email || '',
       role: userRole,
@@ -5731,7 +6066,7 @@ class PMSStore {
           : 'ST'),
       avatar: merged.avatar || (userRole === 'Owner' ? '👑' : '👤'),
       status: 'ACTIVE',
-      properties: merged.properties || ['HOTEL NIVASA'],
+      properties: merged.properties || [propFallbackName],
       permissions: merged.permissions
         ? JSON.parse(JSON.stringify(merged.permissions))
         : JSON.parse(JSON.stringify(defaultPerms))
@@ -5741,6 +6076,11 @@ class PMSStore {
     try {
       localStorage.setItem('pms_is_authenticated', 'true');
       localStorage.setItem('pms_current_user', JSON.stringify(this.currentUser));
+      if (this.currentUser.isSuperAdmin) {
+        localStorage.setItem('pms_is_super_admin', 'true');
+      } else {
+        localStorage.removeItem('pms_is_super_admin');
+      }
     } catch (e) {}
     this.logAudit(
       'STAFF_LOGIN',
@@ -5761,6 +6101,10 @@ class PMSStore {
     try {
       localStorage.setItem('pms_is_authenticated', 'false');
       localStorage.removeItem('pms_current_user');
+      localStorage.removeItem('pms_active_property_id');
+      localStorage.removeItem('pms_is_super_admin');
+      localStorage.removeItem('pms_auth_verified');
+      sessionStorage.removeItem('pms_intended_dest');
     } catch (e) {}
     this.save();
     this.notify();

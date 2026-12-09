@@ -27,6 +27,8 @@ import DashboardView from './components/dashboard/DashboardView';
 import EditReservationView from './components/reservations/EditReservationView';
 import AddReservationView from './components/reservations/AddReservationView';
 import LoginView from './components/auth/LoginView';
+import SuperAdminView from './components/admin/SuperAdminView';
+import PublicBookingView from './components/booking/PublicBookingView';
 import ToastNotification from './components/common/ToastNotification';
 import AccessDeniedView from './components/common/AccessDeniedView';
 import GlobalTooltip from './components/common/GlobalTooltip';
@@ -43,6 +45,8 @@ export default function App() {
   const [state, setState] = useState(pmsStore.getState());
   const [searchQuery, setSearchQuery] = useState('');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [authInitializing, setAuthInitializing] = useState(true);
+  const [firebaseUser, setFirebaseUser] = useState(null);
 
   // Derive active view and editing state directly from URL router
   const isCreatingReservation = router.type === 'RESERVATIONS_CREATE';
@@ -167,10 +171,12 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Keep Firebase Auth cleanly synchronized: NEVER auto-login from cached/anonymous Firebase sessions
+  // Keep Firebase Auth cleanly synchronized & wait for initial session check before route guards run
   useEffect(() => {
-    const unsubscribeAuth = subscribeToStaffAuth((firebaseUser) => {
-      if (firebaseUser && !pmsStore.isAuthenticated) {
+    const unsubscribeAuth = subscribeToStaffAuth((fbUser) => {
+      setFirebaseUser(fbUser || null);
+      setAuthInitializing(false);
+      if (fbUser && !pmsStore.isAuthenticated) {
         // Clear lingering Firebase Auth / anonymous session so refresh never auto-logs into a ghost "Staff Member"
         logoutStaff();
       }
@@ -182,6 +188,23 @@ export default function App() {
 
   // Staff Sign In / Sign Out Handlers
   const handleLoginSuccess = (staffProfile) => {
+    try {
+      localStorage.setItem('pms_auth_verified', 'true');
+    } catch (_) {}
+    if (staffProfile?.isSuperAdmin) {
+      const saRes = pmsStore.loginUser(staffProfile);
+      if (!saRes?.success) {
+        showToast(saRes?.error || 'Super Admin access denied.', 'error');
+        return;
+      }
+      showToast('Platform Super Admin Portal active.', 'success');
+      navigate('/dashboard-super', { replace: true });
+      return;
+    }
+
+    const targetPropId = staffProfile?.propertyId || 'prop_astha_01';
+    pmsStore.setPropertyId(targetPropId, staffProfile?.tenantMeta || null);
+
     const loginRes = pmsStore.loginUser(staffProfile);
     if (!loginRes?.success) {
       showToast(loginRes?.error || 'Account access restricted.', 'error');
@@ -209,14 +232,31 @@ export default function App() {
   const handleLogout = async () => {
     await logoutStaff();
     pmsStore.logoutUser();
+    try {
+      localStorage.setItem('pms_is_authenticated', 'false');
+      localStorage.removeItem('pms_current_user');
+      localStorage.removeItem('pms_active_property_id');
+      localStorage.removeItem('pms_is_super_admin');
+      localStorage.removeItem('pms_auth_verified');
+      localStorage.removeItem('pms_remember_email');
+      sessionStorage.removeItem('pms_intended_dest');
+    } catch (_) {}
+    pmsStore.setPropertyId('prop_astha_01');
     showToast('Staff member signed out of terminal.');
-    navigate('/login');
+    navigate('/login', { replace: true });
   };
 
   // Route Protection Guard: Require authentication for PMS routes & respect RBAC on redirect
   useEffect(() => {
-    if (!state.isAuthenticated || !state.currentUser) {
-      if (activeTab !== 'login' && activeTab !== 'accept-invite') {
+    if (authInitializing) return;
+
+    const isVerifiedSession =
+      state.isAuthenticated === true &&
+      Boolean(state.currentUser) &&
+      (firebaseUser !== null || localStorage.getItem('pms_auth_verified') === 'true');
+
+    if (!isVerifiedSession) {
+      if (activeTab !== 'login' && activeTab !== 'accept-invite' && activeTab !== 'public-booking') {
         try {
           const intended = window.location.pathname + window.location.search;
           if (intended && intended !== '/' && intended !== '/login') {
@@ -226,12 +266,20 @@ export default function App() {
         navigate('/login', { replace: true });
       }
     } else {
-      if (activeTab === 'login') {
+      const isSuperAdminSession = Boolean(state.currentUser?.isSuperAdmin || state.currentUser?.role === 'Super Admin');
+      if (isSuperAdminSession) {
+        if (activeTab !== 'dashboard-super') {
+          navigate('/dashboard-super', { replace: true });
+        }
+        return;
+      }
+
+      if (activeTab === 'login' || activeTab === 'dashboard-super') {
         const firstAllowed = getFirstAllowedTab(state.currentUser);
         let dest = firstAllowed === 'myteam' ? '/my-team' : `/${firstAllowed}`;
         try {
           const intended = sessionStorage.getItem('pms_intended_dest');
-          if (intended && intended !== '/login' && intended !== '/') {
+          if (intended && intended !== '/login' && intended !== '/' && intended !== '/dashboard-super') {
             const intendedTab = intended.replace(/^\//, '').split(/[/?]/)[0].replace('my-team', 'myteam');
             if (canAccessRoute(state.currentUser, intendedTab)) {
               dest = intended;
@@ -242,7 +290,7 @@ export default function App() {
         navigate(dest, { replace: true });
       }
     }
-  }, [state.isAuthenticated, state.currentUser, activeTab]);
+  }, [authInitializing, firebaseUser, state.isAuthenticated, state.currentUser, activeTab]);
 
   // Update browser document title based on endpoint URL
   useEffect(() => {
@@ -253,6 +301,7 @@ export default function App() {
     } else {
       const titles = {
         login: 'Staff Sign In | HOTEL NIVASA PMS',
+        'dashboard-super': 'Super Admin | PMS SaaS',
         dashboard: 'Dashboard | HOTEL NIVASA PMS',
         reservations: 'Reservations Management | HOTEL NIVASA PMS',
         calendar: 'Calendar Tape Chart | HOTEL NIVASA PMS',
@@ -424,11 +473,23 @@ export default function App() {
         />
       )}
 
-      {/* Auth Gate: If not authenticated and not on public accept-invite, show Staff Sign In */}
-      {(!state.isAuthenticated || !state.currentUser) && activeTab !== 'accept-invite' ? (
+      {/* Public Hotel Booking Page (/book/:propertyId) - No staff login required */}
+      {activeTab === 'public-booking' ? (
+        <PublicBookingView propertyId={router.params?.propertyId || ''} />
+      ) : authInitializing ? (
+        <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', color: '#475569', fontWeight: 600 }}>
+          Verifying session...
+        </div>
+      ) : (!state.isAuthenticated || !state.currentUser || (firebaseUser === null && localStorage.getItem('pms_auth_verified') !== 'true')) && activeTab !== 'accept-invite' ? (
         <LoginView onLoginSuccess={handleLoginSuccess} teamMembers={state.teamMembers} />
       ) : activeTab === 'login' ? (
         <LoginView onLoginSuccess={handleLoginSuccess} teamMembers={state.teamMembers} />
+      ) : (state.currentUser?.isSuperAdmin || state.currentUser?.role === 'Super Admin') ? (
+        <SuperAdminView
+          currentUser={state.currentUser}
+          onLogout={handleLogout}
+          showToast={showToast}
+        />
       ) : editingReservation && ((state.reservations.find((r) => r.id === editingReservation.id) || editingReservation).status || '').toLowerCase().replace('-', '_').replace(' ', '_') !== 'no_show' ? (
         <div className="edit-res-fullscreen-overlay">
           <EditReservationView

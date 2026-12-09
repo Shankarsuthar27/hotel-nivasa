@@ -18,7 +18,7 @@ import {
   ChevronDown,
   ChevronUp
 } from 'lucide-react';
-import { loginStaff, quickStaffLogin, sendStaffPasswordReset, DEMO_STAFF_ACCOUNTS } from '../../services/firebaseAuth';
+import { loginStaff, sendStaffPasswordReset } from '../../services/firebaseAuth';
 import { pmsStore } from '../../services/pmsStore';
 import './login.css';
 
@@ -38,9 +38,6 @@ export default function LoginView({ onLoginSuccess, teamMembers = [] }) {
   const [currentLang, setCurrentLang] = useState('EN · English');
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const langWrapperRef = useRef(null);
-
-  // Demo role switcher collapsible state
-  const [isDemoOpen, setIsDemoOpen] = useState(false);
 
   // Remove window & body scrollbar completely when on the login screen
   useEffect(() => {
@@ -87,11 +84,11 @@ export default function LoginView({ onLoginSuccess, teamMembers = [] }) {
     const cleanPassword = password.trim();
     let hasError = false;
 
-    const isEmailFormat = cleanIdentifier.includes('@') && cleanIdentifier.includes('.');
-    const isStaffIdFormat = /^[a-zA-Z0-9._-]{3,32}$/.test(cleanIdentifier);
+    const isEmailFormat = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanIdentifier);
+    const isStaffIdFormat = /^[^\s]{3,64}$/.test(cleanIdentifier);
 
     if (!cleanIdentifier || (!isEmailFormat && !isStaffIdFormat)) {
-      setEmailError('Please enter a valid Staff ID (e.g. MGR-4821) or email address.');
+      setEmailError('Please enter a valid Login ID (min 3 characters) or email address.');
       hasError = true;
     }
 
@@ -117,35 +114,18 @@ export default function LoginView({ onLoginSuccess, teamMembers = [] }) {
         } catch (err) {}
 
         if (onLoginSuccess) {
-          onLoginSuccess(res.staff || { email: res.email || cleanIdentifier });
+          onLoginSuccess({
+            ...(res.staff || { email: res.email || cleanIdentifier }),
+            ...(res.propertyId ? { propertyId: res.propertyId } : {}),
+            ...(res.isSuperAdmin ? { isSuperAdmin: true } : {}),
+            ...(res.tenant ? { tenantMeta: res.tenant } : {})
+          });
         }
       } else {
         setGeneralError(res.error || 'Invalid credentials. Please verify your Staff ID / email or password.');
       }
     } catch (err) {
       setGeneralError(err.message || 'An error occurred during authentication.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleQuickDemoLogin = async (account) => {
-    setEmailError('');
-    setPasswordError('');
-    setGeneralError('');
-    setIsLoading(true);
-
-    try {
-      const res = await quickStaffLogin(account.role);
-      if (res.success) {
-        if (onLoginSuccess) {
-          onLoginSuccess(res.staff || account);
-        }
-      } else {
-        setGeneralError(res.error || 'Unable to sign in as demo role.');
-      }
-    } catch (err) {
-      setGeneralError(err.message || 'Error executing demo login.');
     } finally {
       setIsLoading(false);
     }

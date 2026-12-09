@@ -5,6 +5,8 @@ import { useState, useEffect, useCallback } from 'react';
 
 export const ROUTES = {
   DASHBOARD: '/dashboard',
+  DASHBOARD_SUPER: '/dashboard-super',
+  PUBLIC_BOOKING: '/book',
   RESERVATIONS: '/reservations',
   RESERVATIONS_CREATE: '/reservations/create',
   RESERVATIONS_EDIT: (id) => `/reservations/${id}/edit`,
@@ -54,6 +56,19 @@ export function parseRoute(pathname = window.location.pathname, search = window.
       search,
       queryParams,
       params: {}
+    };
+  }
+
+  // Public Hotel Booking Engine: /book or /book/:propertyId
+  const bookMatch = cleanPath.match(/^\/book(?:\/([^/]+))?$/);
+  if (bookMatch) {
+    return {
+      type: 'PUBLIC_BOOKING',
+      tab: 'public-booking',
+      pathname: cleanPath,
+      search,
+      queryParams,
+      params: { propertyId: bookMatch[1] || '' }
     };
   }
 
@@ -253,6 +268,18 @@ export function parseRoute(pathname = window.location.pathname, search = window.
       type: 'PROPERTIES',
       tab: 'properties',
       subtab,
+      pathname: cleanPath,
+      search,
+      queryParams,
+      params: {}
+    };
+  }
+
+  // Super Admin Dashboard: /dashboard-super
+  if (cleanPath === '/dashboard-super') {
+    return {
+      type: 'DASHBOARD_SUPER',
+      tab: 'dashboard-super',
       pathname: cleanPath,
       search,
       queryParams,

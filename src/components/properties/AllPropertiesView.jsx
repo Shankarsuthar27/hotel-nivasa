@@ -28,18 +28,20 @@ export default function AllPropertiesView({
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
   const menuRef = useRef(null);
 
+  const isLegacyProp = !property?.id || property.id === 'prop_astha_01';
+
   // Form state initialized from current property
-  const [name, setName] = useState(property?.name || 'HOTEL NIVASA');
-  const [email, setEmail] = useState(property?.email || 'info@asthasoftindia.com');
+  const [name, setName] = useState(property?.name || (isLegacyProp ? 'HOTEL NIVASA' : ''));
+  const [email, setEmail] = useState(property?.email || (isLegacyProp ? 'info@asthasoftindia.com' : ''));
   const [phoneCode, setPhoneCode] = useState(property?.phoneCode || '+91');
-  const [phone, setPhone] = useState(property?.phone || '7023318111');
+  const [phone, setPhone] = useState(property?.phone || '');
   const [propertyType, setPropertyType] = useState(property?.propertyType || 'Hotel');
 
-  const [addressLine, setAddressLine] = useState(property?.addressLine || 'Jalore');
+  const [addressLine, setAddressLine] = useState(property?.addressLine || (isLegacyProp ? 'Jalore' : ''));
   const [country, setCountry] = useState(property?.country || 'India');
-  const [stateName, setStateName] = useState(property?.state || 'Rajasthan');
-  const [city, setCity] = useState(property?.city || 'Jalore');
-  const [postalCode, setPostalCode] = useState(property?.postalCode || '343001');
+  const [stateName, setStateName] = useState(property?.state || (isLegacyProp ? 'Rajasthan' : ''));
+  const [city, setCity] = useState(property?.city || (isLegacyProp ? 'Jalore' : ''));
+  const [postalCode, setPostalCode] = useState(property?.postalCode || (isLegacyProp ? '343001' : ''));
 
   const [currency, setCurrency] = useState(property?.currency || '₹ (Indian Rupee)');
   const [timezoneLabel, setTimezoneLabel] = useState(
@@ -49,8 +51,8 @@ export default function AllPropertiesView({
   const [checkOutTime, setCheckOutTime] = useState(property?.checkOutTime || '11:00');
 
   const [gstin, setGstin] = useState(property?.gstin || '');
-  const [legalName, setLegalName] = useState(property?.legalName || 'HOTEL NIVASA');
-  const [tradeName, setTradeName] = useState(property?.tradeName || 'HOTEL NIVASA');
+  const [legalName, setLegalName] = useState(property?.legalName || property?.name || (isLegacyProp ? 'HOTEL NIVASA' : ''));
+  const [tradeName, setTradeName] = useState(property?.tradeName || property?.name || (isLegacyProp ? 'HOTEL NIVASA' : ''));
 
   const [terms, setTerms] = useState(
     Array.isArray(property?.terms) ? property.terms : []
@@ -59,16 +61,17 @@ export default function AllPropertiesView({
   // Sync state if property prop changes
   useEffect(() => {
     if (property) {
-      setName(property.name || 'HOTEL NIVASA');
-      setEmail(property.email || 'info@asthasoftindia.com');
+      const legacy = !property.id || property.id === 'prop_astha_01';
+      setName(property.name || (legacy ? 'HOTEL NIVASA' : ''));
+      setEmail(property.email || (legacy ? 'info@asthasoftindia.com' : ''));
       setPhoneCode(property.phoneCode || '+91');
-      setPhone(property.phone || '7023318111');
+      setPhone(property.phone || '');
       setPropertyType(property.propertyType || 'Hotel');
-      setAddressLine(property.addressLine || 'Jalore');
+      setAddressLine(property.addressLine || (legacy ? 'Jalore' : ''));
       setCountry(property.country || 'India');
-      setStateName(property.state || 'Rajasthan');
-      setCity(property.city || 'Jalore');
-      setPostalCode(property.postalCode || '343001');
+      setStateName(property.state || (legacy ? 'Rajasthan' : ''));
+      setCity(property.city || (legacy ? 'Jalore' : ''));
+      setPostalCode(property.postalCode || (legacy ? '343001' : ''));
       setCurrency(property.currency || '₹ (Indian Rupee)');
       setTimezoneLabel(
         property.timezoneLabel || 'IST, Indian Standard Time (Asia/Kolkata)'
@@ -76,8 +79,8 @@ export default function AllPropertiesView({
       setCheckInTime(property.checkInTime || '14:00');
       setCheckOutTime(property.checkOutTime || '11:00');
       setGstin(property.gstin || '');
-      setLegalName(property.legalName || 'HOTEL NIVASA');
-      setTradeName(property.tradeName || 'HOTEL NIVASA');
+      setLegalName(property.legalName || property.name || (legacy ? 'HOTEL NIVASA' : ''));
+      setTradeName(property.tradeName || property.name || (legacy ? 'HOTEL NIVASA' : ''));
       setTerms(Array.isArray(property.terms) ? property.terms : []);
     }
   }, [property]);

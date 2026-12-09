@@ -1,0 +1,28 @@
+Top Vulnerabilities & Gaps to Fix for Production
+
+Hardcoded Passwords in Client Code (firebaseAuth.js)
+
+DEFAULT_SUPER_ADMIN_PASS (SuperAdmin@123) and DEMO_STAFF_ACCOUNTS (Password@123) are compiled into the frontend JS bundle, meaning anyone opening Browser DevTools can read them.
+Fix: Store Super Admin credentials exclusively in Firebase Auth (or server-side), remove DEFAULT_SUPER_ADMIN_PASS and DEMO_STAFF_ACCOUNTS from client code, and disable the Quick Demo Login switcher in production builds.
+
+Pre-Login saasUsers & saasPlatform Reads in firestore.rules
+
+Because loginStaff reads saasUsers/{loginKey} and saasPlatform/superAdmin before Firebase Auth signs in, those docs currently allow unauthenticated get (exposing passwordHash / passwordSalt if someone guesses a key).
+Best Fix: Move login verification or tenant-mapping into a Firebase Cloud Function (httpsCallable) using Firebase Admin SDK to set Custom Claims ({ propertyId, role, isSuperAdmin }) on the Firebase Auth user. Then:
+Users sign in directly with Firebase Auth (signInWithEmailAndPassword) — which handles scrypt hashing, brute-force rate limiting, and JWT token rotation automatically.
+saasUsers and saasPlatform can be locked down to allow read, write: if false; on the client.
+
+Trusting localStorage for Session & Role (pmsStore.js)
+
+pmsStore.load() reads pms_is_authenticated and pms_current_user from localStorage. Someone can edit localStorage in DevTools to spoof isSuperAdmin: true or role: 'Owner' in the UI (even though Firestore rules block unauthorized writes).
+Fix: Drive isAuthenticated, propertyId, role, and isSuperAdmin from Firebase Auth's onAuthStateChanged + user.getIdTokenResult() claims rather than trusting mutable localStorage JSON.
+
+Open Fallback in storage.rules
+
+Lines 20–22 still have match /{allPaths=**} { allow read, write: if true; }, allowing unauthenticated uploads/reads anywhere in Storage outside the explicit properties/ rules.
+Fix: Remove that fallback and verify request.auth != null (and tenant propertyId claim/staff membership) on properties/{propertyId}/....
+
+Enforce Password Change on First Login & Strong Password Policy
+
+When you provision a new hotel with a temporary password (or an owner creates staff), enforce mustChangePassword: true so the client must set their own private password on first login.
+Keep updatePassword synced with Firebase Auth so "Forgot Password" reset emails always work seamlessly.
