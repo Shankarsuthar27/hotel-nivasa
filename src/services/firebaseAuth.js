@@ -27,6 +27,18 @@ function encodeSaasKey(raw) {
     .replace(/[^a-z0-9._-]/g, '_');
 }
 
+function toValidClientAuthEmail(rawEmailOrId, fallbackId = 'tenant') {
+  const raw = String(rawEmailOrId || '').trim().toLowerCase();
+  if (/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(raw) && !raw.includes('..') && !raw.startsWith('.') && !raw.includes('.@')) {
+    return raw;
+  }
+  const base = raw.includes('@') ? raw.split('@')[0] : raw;
+  const local = encodeSaasKey(base || fallbackId)
+    .replace(/^\.+|\.+$/g, '')
+    .replace(/\.{2,}/g, '.') || encodeSaasKey(fallbackId) || 'tenant';
+  return `${local}@client.hotelpms.pro`;
+}
+
 // Pre-configured official demo staff credentials for instant testing & staging
 export const DEMO_STAFF_ACCOUNTS = [
   {
@@ -476,14 +488,21 @@ export async function loginStaff(idOrEmail, password, teamMembers = []) {
 
         // Ensure Firebase Auth session so Firestore security rules authorize reads & writes
         const authInst = getFirebaseAuth();
-        if (authInst && saasUser.loginEmail) {
+        const authEmail = toValidClientAuthEmail(
+          saasUser.loginEmail || saasUser.email || saasUser.loginId,
+          saasUser.loginId || saasUser.propertyId
+        );
+        if (authInst && authEmail) {
           try {
-            await signInWithEmailAndPassword(authInst, saasUser.loginEmail, cleanPass);
+            await signInWithEmailAndPassword(authInst, authEmail, cleanPass);
           } catch (authErr) {
+            console.warn('[Firebase Auth] Tenant signIn error:', authErr?.code || authErr?.message, authEmail);
             if (authErr?.code === 'auth/user-not-found' || authErr?.code === 'auth/invalid-credential') {
               try {
-                await createUserWithEmailAndPassword(authInst, saasUser.loginEmail, cleanPass);
-              } catch (_) {}
+                await createUserWithEmailAndPassword(authInst, authEmail, cleanPass);
+              } catch (createErr) {
+                console.warn('[Firebase Auth] Tenant create error:', createErr?.code || createErr?.message, authEmail);
+              }
             }
           }
         }
@@ -824,7 +843,10 @@ export async function listSaasTenants() {
     const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
     return list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   } catch (err) {
-    console.warn('[SaaS] Could not list tenants:', err?.message);
+    console.warn('[SaaS] Could not list tenants:', err?.message, {
+      authEnabled: isFirebaseAuthEnabled,
+      authEmail: getFirebaseAuth()?.currentUser?.email || null
+    });
     return [];
   }
 }
@@ -864,10 +886,7 @@ export async function createSaasTenant({
     .replace(/^_+|_+$/g, '')
     .slice(0, 24) || 'hotel';
   const propertyId = `prop_${slug}_${Date.now().toString().slice(-5)}`;
-  const isFullEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanLoginId);
-  const loginEmail = isFullEmail
-    ? cleanLoginId.toLowerCase()
-    : `${encodeSaasKey(cleanLoginId)}@client.hotelpms.pro`;
+  const loginEmail = toValidClientAuthEmail(cleanLoginId, propertyId);
 
   // Check if Login ID already exists
   const keyById = encodeSaasKey(cleanLoginId);

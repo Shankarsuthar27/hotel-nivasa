@@ -31,14 +31,47 @@ service cloud.firestore {
       return get(staffPath(propertyId)).data;
     }
 
+    function saasUserPath() {
+      return /databases/$(database)/documents/saasUsers/$(userEmail().lower().replace('[^a-z0-9._-]', '_'));
+    }
+
+    function saasUserLocalPath() {
+      return /databases/$(database)/documents/saasUsers/$(userEmail().split('@')[0].lower().replace('[^a-z0-9._-]', '_'));
+    }
+
+    function isActiveSaasUser(propertyId) {
+      return isSignedIn()
+        && userEmail() != ''
+        && (
+          (
+            exists(saasUserPath())
+            && get(saasUserPath()).data.propertyId == propertyId
+            && (!('status' in get(saasUserPath()).data) || get(saasUserPath()).data.status == 'ACTIVE')
+          ) || (
+            userEmail().matches('.*@client\\.hotelpms\\.pro$')
+            && exists(saasUserLocalPath())
+            && get(saasUserLocalPath()).data.propertyId == propertyId
+            && (!('status' in get(saasUserLocalPath()).data) || get(saasUserLocalPath()).data.status == 'ACTIVE')
+          )
+        );
+    }
+
     function isActiveStaff(propertyId) {
-      return hasStaffProfile(propertyId)
-        && (!('status' in staffData(propertyId)) || staffData(propertyId).status == 'ACTIVE');
+      return (
+        hasStaffProfile(propertyId)
+        && (!('status' in staffData(propertyId)) || staffData(propertyId).status == 'ACTIVE')
+      ) || isActiveSaasUser(propertyId);
     }
 
     function isOwner(propertyId) {
-      return isActiveStaff(propertyId)
-        && (staffData(propertyId).role == 'Owner' || staffData(propertyId).permissions.allowAll == true);
+      return (
+        hasStaffProfile(propertyId)
+        && (!('status' in staffData(propertyId)) || staffData(propertyId).status == 'ACTIVE')
+        && (staffData(propertyId).role == 'Owner' || staffData(propertyId).permissions.allowAll == true)
+      ) || (
+        isActiveSaasUser(propertyId)
+        && (get(saasUserPath()).data.role == 'Owner' || get(saasUserPath()).data.permissions.allowAll == true)
+      );
     }
 
     // Legacy primary property (prop_astha_01) staff verification:
