@@ -1892,7 +1892,7 @@ export default function EditReservationView({
             </span>
           </div>
 
-          <div className="edit-res-guest-title-col">
+          <div className="edit-res-guest-title-col">ex
             <div className="edit-res-name-badge-row">
               <span
                 className="edit-res-guest-name"
@@ -2807,38 +2807,25 @@ export default function EditReservationView({
 
                       <div className="edit-res-form-grid-2">
                         <div className="edit-res-field">
-                          <label>Issuing Country</label>
+                          <label>Issuing Country <span style={{ color: '#94a3b8', fontWeight: 500 }}>(Optional)</span></label>
                           <CountrySelect
                             value={sharerForm.issuingCountry}
                             placeholder="Issuing Country"
-                            placement="bottom"
+                            placement="auto"
                             onChange={(val) => setSharerForm({ ...sharerForm, issuingCountry: val })}
                           />
                         </div>
 
                         <div className="edit-res-field">
-                          <label>Issuing City</label>
+                          <label>Issuing City <span style={{ color: '#94a3b8', fontWeight: 500 }}>(Optional)</span></label>
                           <SearchableSelect
                             value={sharerForm.issuingCity}
                             options={sharerCityOptions}
                             placeholder="Issuing City"
                             searchPlaceholder="Search City..."
                             allowCustom={true}
-                            placement="bottom"
+                            placement="auto"
                             onChange={(val) => setSharerForm({ ...sharerForm, issuingCity: val })}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="edit-res-form-grid-2">
-                        <div className="edit-res-field">
-                          <label>Expiry Date</label>
-                          <CustomDatePicker
-                            value={sharerForm.expiryDate}
-                            placeholder="Select date"
-                            minYear={2020}
-                            maxYear={2045}
-                            onChange={(val) => setSharerForm({ ...sharerForm, expiryDate: val })}
                           />
                         </div>
                       </div>
@@ -3504,18 +3491,18 @@ export default function EditReservationView({
 
                     <div className="edit-res-form-grid-2">
                       <div className="edit-res-field">
-                        <label>Issuing Country</label>
+                        <label>Issuing Country <span style={{ color: '#94a3b8', fontWeight: 500 }}>(Optional)</span></label>
                         <CountrySelect
                           value={guestForm.issuingCountry}
                           disabled={isLocked}
                           placeholder="Select country"
-                          placement="bottom"
+                          placement="auto"
                           onChange={(val) => setGuestForm({ ...guestForm, issuingCountry: val })}
                         />
                       </div>
 
                       <div className="edit-res-field">
-                        <label>Issuing City</label>
+                        <label>Issuing City <span style={{ color: '#94a3b8', fontWeight: 500 }}>(Optional)</span></label>
                         <SearchableSelect
                           value={guestForm.issuingCity}
                           options={cityOptions}
@@ -3523,22 +3510,8 @@ export default function EditReservationView({
                           placeholder="Select City"
                           searchPlaceholder="Search City..."
                           allowCustom={true}
-                          placement="bottom"
+                          placement="auto"
                           onChange={(val) => setGuestForm({ ...guestForm, issuingCity: val })}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="edit-res-form-grid-2">
-                      <div className="edit-res-field">
-                        <label>Expiry Date</label>
-                        <CustomDatePicker
-                          value={guestForm.expiryDate}
-                          disabled={isLocked}
-                          placeholder="Select date"
-                          minYear={2020}
-                          maxYear={2045}
-                          onChange={(val) => setGuestForm({ ...guestForm, expiryDate: val })}
                         />
                       </div>
                     </div>

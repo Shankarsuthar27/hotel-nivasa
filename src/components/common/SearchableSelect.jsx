@@ -52,7 +52,7 @@ export default function SearchableSelect({
     const spaceBelow = viewportHeight - rect.bottom;
     const spaceAbove = rect.top;
 
-    if (spaceBelow < 100 && spaceAbove > 320) {
+    if (spaceBelow < 320 && spaceAbove > spaceBelow) {
       setComputedPlacement('top');
     } else {
       setComputedPlacement('bottom');
