@@ -100,10 +100,10 @@ service cloud.firestore {
     }
 
     match /saasUsers/{loginKey} {
-      // Allow single-doc lookup and exact login query during sign-in; block bulk listing by non-admins
+      // Allow single-doc lookup and exact login query (limit <= 5) during sign-in; block bulk listing by non-admins
       allow get: if true;
       allow list: if isSuperAdmin()
-        || (resource != null && resource.data.propertyId != null);
+        || (request.query.limit != null && request.query.limit <= 5);
       allow create, update: if isSuperAdmin()
         || (
           isSignedIn()

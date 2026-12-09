@@ -11,7 +11,7 @@ import {
   EmailAuthProvider,
   reauthenticateWithCredential
 } from 'firebase/auth';
-import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, query, setDoc, where } from 'firebase/firestore';
 import { db, firebaseConfig, getFirebaseAuth, isFirebaseAuthEnabled } from './firebase';
 import { initialTaxRules } from '../data/initialPmsData';
 
@@ -369,10 +369,13 @@ export async function loginStaff(idOrEmail, password, teamMembers = []) {
         try {
           await signInWithEmailAndPassword(authInst, SUPER_ADMIN_EMAIL, cleanPass);
         } catch (authErr) {
+          console.warn('[Firebase Auth] Super Admin signIn error:', authErr?.code || authErr?.message);
           if (authErr?.code === 'auth/user-not-found' || authErr?.code === 'auth/invalid-credential') {
             try {
               await createUserWithEmailAndPassword(authInst, SUPER_ADMIN_EMAIL, cleanPass);
-            } catch (_) {}
+            } catch (createErr) {
+              console.warn('[Firebase Auth] Super Admin create error:', createErr?.code || createErr?.message);
+            }
           }
         }
       }
@@ -411,13 +414,13 @@ export async function loginStaff(idOrEmail, password, teamMembers = []) {
       }
       if (!saasUser) {
         const qById = await getDocs(
-          query(collection(db, 'saasUsers'), where('loginIdLower', '==', cleanIdentifier))
+          query(collection(db, 'saasUsers'), where('loginIdLower', '==', cleanIdentifier), limit(1))
         );
         if (!qById.empty) {
           saasUser = qById.docs[0].data();
         } else {
           const qByEmail = await getDocs(
-            query(collection(db, 'saasUsers'), where('loginEmailLower', '==', cleanIdentifier))
+            query(collection(db, 'saasUsers'), where('loginEmailLower', '==', cleanIdentifier), limit(1))
           );
           if (!qByEmail.empty) {
             saasUser = qByEmail.docs[0].data();
@@ -471,12 +474,18 @@ export async function loginStaff(idOrEmail, password, teamMembers = []) {
           }
         }
 
-        // Optional Firebase Auth sign-in if provisioned
+        // Ensure Firebase Auth session so Firestore security rules authorize reads & writes
         const authInst = getFirebaseAuth();
         if (authInst && saasUser.loginEmail) {
           try {
             await signInWithEmailAndPassword(authInst, saasUser.loginEmail, cleanPass);
-          } catch (_) {}
+          } catch (authErr) {
+            if (authErr?.code === 'auth/user-not-found' || authErr?.code === 'auth/invalid-credential') {
+              try {
+                await createUserWithEmailAndPassword(authInst, saasUser.loginEmail, cleanPass);
+              } catch (_) {}
+            }
+          }
         }
 
         return {
@@ -561,7 +570,13 @@ export async function loginStaff(idOrEmail, password, teamMembers = []) {
       if (authInst && emailForAuth) {
         try {
           await signInWithEmailAndPassword(authInst, emailForAuth, cleanPass);
-        } catch (_) {}
+        } catch (authErr) {
+          if (authErr?.code === 'auth/user-not-found' || authErr?.code === 'auth/invalid-credential') {
+            try {
+              await createUserWithEmailAndPassword(authInst, emailForAuth, cleanPass);
+            } catch (_) {}
+          }
+        }
       }
       return {
         success: true,
@@ -607,6 +622,17 @@ export async function loginStaff(idOrEmail, password, teamMembers = []) {
 
   if (matchedDemo) {
     if (cleanPass === matchedDemo.password) {
+      if (authInst && matchedDemo.email) {
+        try {
+          await signInWithEmailAndPassword(authInst, matchedDemo.email, cleanPass);
+        } catch (authErr) {
+          if (authErr?.code === 'auth/user-not-found' || authErr?.code === 'auth/invalid-credential') {
+            try {
+              await createUserWithEmailAndPassword(authInst, matchedDemo.email, cleanPass);
+            } catch (_) {}
+          }
+        }
+      }
       return {
         success: true,
         staff: matchedMember ? { ...matchedDemo, ...matchedMember } : matchedDemo,

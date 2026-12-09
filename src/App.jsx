@@ -36,6 +36,7 @@ import GlobalTooltip from './components/common/GlobalTooltip';
 import { pmsStore } from './services/pmsStore';
 import { useRouter, navigate, ROUTES } from './services/router';
 import { createReservationViaApi } from './services/reservationApi';
+import { isFirebaseAuthEnabled } from './services/firebase';
 import { logoutStaff, subscribeToStaffAuth } from './services/firebaseAuth';
 import { canAccessRoute, getFirstAllowedTab, hasPermission } from './utils/permissions';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
@@ -179,6 +180,13 @@ export default function App() {
       if (fbUser && !pmsStore.isAuthenticated) {
         // Clear lingering Firebase Auth / anonymous session so refresh never auto-logs into a ghost "Staff Member"
         logoutStaff();
+      } else if (fbUser && pmsStore.isAuthenticated) {
+        const isSa = Boolean(pmsStore.currentUser?.isSuperAdmin || pmsStore.currentUser?.role === 'Super Admin');
+        if (isSa) {
+          pmsStore.stopFirebaseSync();
+        } else {
+          pmsStore.initFirebaseSync();
+        }
       }
     });
     return () => {
@@ -192,6 +200,7 @@ export default function App() {
       localStorage.setItem('pms_auth_verified', 'true');
     } catch (_) {}
     if (staffProfile?.isSuperAdmin) {
+      pmsStore.stopFirebaseSync();
       const saRes = pmsStore.loginUser(staffProfile);
       if (!saRes?.success) {
         showToast(saRes?.error || 'Super Admin access denied.', 'error');
@@ -253,7 +262,7 @@ export default function App() {
     const isVerifiedSession =
       state.isAuthenticated === true &&
       Boolean(state.currentUser) &&
-      (firebaseUser !== null || localStorage.getItem('pms_auth_verified') === 'true');
+      (firebaseUser !== null || (!isFirebaseAuthEnabled && localStorage.getItem('pms_auth_verified') === 'true'));
 
     if (!isVerifiedSession) {
       if (activeTab !== 'login' && activeTab !== 'accept-invite' && activeTab !== 'public-booking') {
@@ -480,7 +489,7 @@ export default function App() {
         <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', color: '#475569', fontWeight: 600 }}>
           Verifying session...
         </div>
-      ) : (!state.isAuthenticated || !state.currentUser || (firebaseUser === null && localStorage.getItem('pms_auth_verified') !== 'true')) && activeTab !== 'accept-invite' ? (
+      ) : (!state.isAuthenticated || !state.currentUser || (firebaseUser === null && (isFirebaseAuthEnabled || localStorage.getItem('pms_auth_verified') !== 'true'))) && activeTab !== 'accept-invite' ? (
         <LoginView onLoginSuccess={handleLoginSuccess} teamMembers={state.teamMembers} />
       ) : activeTab === 'login' ? (
         <LoginView onLoginSuccess={handleLoginSuccess} teamMembers={state.teamMembers} />

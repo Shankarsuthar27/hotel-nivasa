@@ -40,7 +40,7 @@ if (typeof window !== 'undefined' && window.localStorage) {
     const keysToPurge = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && (k.startsWith('firestore_') || k.startsWith('firebase:'))) {
+      if (k && k.startsWith('firestore_')) {
         keysToPurge.push(k);
       }
     }

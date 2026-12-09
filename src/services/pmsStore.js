@@ -37,7 +37,7 @@ import {
   arrayUnion,
   arrayRemove
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { db, getFirebaseAuth, isFirebaseAuthEnabled } from './firebase';
 import { checkAndSeedFirestore } from './firebaseSeeder';
 
 const STORAGE_KEY = 'hotel_astha_pms_v5';
@@ -1338,7 +1338,15 @@ class PMSStore {
     return cleaned;
   }
 
+  stopFirebaseSync() {
+    this.unsubscribers.forEach((unsub) => typeof unsub === 'function' && unsub());
+    this.unsubscribers = [];
+  }
+
   async initFirebaseSync() {
+    if (isFirebaseAuthEnabled && !getFirebaseAuth()?.currentUser) {
+      return;
+    }
     try {
       // 1. Only seed demo property data for the legacy primary property
       if (this.isLegacyPrimaryProperty()) {
