@@ -29,9 +29,10 @@ import {
   generateTempPassword
 } from '../../services/firebaseAuth';
 
-export default function SuperAdminView({ currentUser, onLogout, showToast }) {
+export default function SuperAdminView({ currentUser, firebaseUser, onLogout, showToast }) {
   const [tenants, setTenants] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'TRIAL' | 'BLOCKED'
 
@@ -98,14 +99,15 @@ export default function SuperAdminView({ currentUser, onLogout, showToast }) {
 
   const loadTenants = async () => {
     setIsLoading(true);
-    const list = await listSaasTenants();
+    setLoadError('');
+    const list = await listSaasTenants((errMsg) => setLoadError(errMsg));
     setTenants(list);
     setIsLoading(false);
   };
 
   useEffect(() => {
     loadTenants();
-  }, []);
+  }, [firebaseUser?.uid, firebaseUser?.email]);
 
   const stats = useMemo(() => {
     const total = tenants.length;
@@ -571,6 +573,44 @@ export default function SuperAdminView({ currentUser, onLogout, showToast }) {
             </button>
           </div>
         </div>
+
+        {loadError && (
+          <div
+            style={{
+              marginBottom: '1rem',
+              padding: '0.85rem 1rem',
+              borderRadius: '10px',
+              backgroundColor: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#991b1b',
+              fontSize: '0.84rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem'
+            }}
+          >
+            <span>
+              <strong>Failed to load hotels:</strong> {loadError}
+            </span>
+            <button
+              type="button"
+              onClick={loadTenants}
+              style={{
+                padding: '0.35rem 0.75rem',
+                borderRadius: '6px',
+                border: '1px solid #fca5a5',
+                backgroundColor: '#ffffff',
+                color: '#991b1b',
+                fontWeight: 600,
+                fontSize: '0.78rem',
+                cursor: 'pointer'
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {/* Client Hotels Table */}
         <div

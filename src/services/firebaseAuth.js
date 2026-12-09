@@ -11,7 +11,7 @@ import {
   EmailAuthProvider,
   reauthenticateWithCredential
 } from 'firebase/auth';
-import { collection, doc, getDoc, getDocs, limit, query, setDoc, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, getDocsFromServer, limit, query, setDoc, where } from 'firebase/firestore';
 import { db, firebaseConfig, getFirebaseAuth, isFirebaseAuthEnabled } from './firebase';
 import { initialTaxRules } from '../data/initialPmsData';
 
@@ -403,6 +403,15 @@ async function performLoginStaff(idOrEmail, password, teamMembers = []) {
               console.warn('[Firebase Auth] Super Admin create error:', createErr?.code || createErr?.message);
             }
           }
+        }
+        if (authInst.currentUser?.email?.toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase()) {
+          try {
+            await signOut(authInst);
+          } catch (_) {}
+          return {
+            success: false,
+            error: 'Firebase Auth sign-in failed for superadmin@hotelpms.pro. Verify the password in Firebase Authentication.'
+          };
         }
       }
       return {
@@ -850,17 +859,30 @@ export function getCurrentStaff() {
 // MULTI-TENANT SAAS PROVISIONING & SUBSCRIPTION MANAGEMENT (SUPER ADMIN)
 // ============================================================================
 
-export async function listSaasTenants() {
+export async function listSaasTenants(onError) {
   if (!db) return [];
   try {
-    const snap = await getDocs(collection(db, 'saasTenants'));
+    let snap;
+    try {
+      snap = await getDocsFromServer(collection(db, 'saasTenants'));
+    } catch (serverErr) {
+      if (serverErr?.code === 'unavailable') {
+        snap = await getDocs(collection(db, 'saasTenants'));
+      } else {
+        throw serverErr;
+      }
+    }
     const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
     return list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   } catch (err) {
+    const authEmail = getFirebaseAuth()?.currentUser?.email || null;
     console.warn('[SaaS] Could not list tenants:', err?.message, {
       authEnabled: isFirebaseAuthEnabled,
-      authEmail: getFirebaseAuth()?.currentUser?.email || null
+      authEmail
     });
+    if (typeof onError === 'function') {
+      onError(`${err?.message || 'Permission denied'} (Auth: ${authEmail || 'not signed in'})`);
+    }
     return [];
   }
 }

@@ -510,6 +510,7 @@ export default function App() {
       ) : (state.currentUser?.isSuperAdmin || state.currentUser?.role === 'Super Admin') ? (
         <SuperAdminView
           currentUser={state.currentUser}
+          firebaseUser={firebaseUser}
           onLogout={handleLogout}
           showToast={showToast}
         />
