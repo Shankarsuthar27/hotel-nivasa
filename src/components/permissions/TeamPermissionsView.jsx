@@ -189,10 +189,14 @@ export default function TeamPermissionsView({
   // Synchronize when switching tabs or selected team member
   useEffect(() => {
     if (activeSubtab === 'my_permissions') {
-      if (currentUser?.permissions) {
-        setPermissions(JSON.parse(JSON.stringify(currentUser.permissions)));
-      } else {
+      if (
+        currentUser?.role === 'Owner' ||
+        currentUser?.permissions?.allowAll === true ||
+        !currentUser?.permissions
+      ) {
         setPermissions(JSON.parse(JSON.stringify(FULL_PERMISSIONS_TEMPLATE)));
+      } else {
+        setPermissions(JSON.parse(JSON.stringify(currentUser.permissions)));
       }
     } else {
       if (selectedMember?.permissions) {
