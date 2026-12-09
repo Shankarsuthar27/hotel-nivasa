@@ -7,6 +7,7 @@ export const ROUTES = {
   DASHBOARD: '/dashboard',
   DASHBOARD_SUPER: '/dashboard-super',
   PUBLIC_BOOKING: '/book',
+  WEBSITE_BOOKINGS: '/website-bookings',
   RESERVATIONS: '/reservations',
   RESERVATIONS_CREATE: '/reservations/create',
   RESERVATIONS_EDIT: (id) => `/reservations/${id}/edit`,
@@ -181,11 +182,23 @@ export function parseRoute(pathname = window.location.pathname, search = window.
     };
   }
 
-  // 9. Guests CRM: /guests or /crm
+  // Guests CRM: /guests or /crm
   if (cleanPath === '/guests' || cleanPath === '/crm') {
     return {
       type: 'GUESTS',
       tab: 'guests',
+      pathname: cleanPath,
+      search,
+      queryParams,
+      params: {}
+    };
+  }
+
+  // Website Bookings: /website-bookings or /websitebookings
+  if (cleanPath === '/website-bookings' || cleanPath === '/websitebookings') {
+    return {
+      type: 'WEBSITE_BOOKINGS',
+      tab: 'websitebookings',
       pathname: cleanPath,
       search,
       queryParams,

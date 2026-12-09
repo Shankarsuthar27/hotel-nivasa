@@ -15,7 +15,8 @@ import {
   ShieldCheck,
   ChevronDown,
   ChevronUp,
-  History
+  History,
+  Globe
 } from 'lucide-react';
 import { canAccessRoute } from '../../utils/permissions';
 
@@ -71,6 +72,12 @@ export default function Sidebar({
       label: 'Reservations',
       icon: CalendarCheck2,
       badge: counts?.reservations > 0 ? counts.reservations : null
+    },
+    {
+      id: 'websitebookings',
+      label: 'Website Bookings',
+      icon: Globe,
+      badge: counts?.websiteBookings > 0 ? counts.websiteBookings : null
     },
     {
       id: 'calendar',

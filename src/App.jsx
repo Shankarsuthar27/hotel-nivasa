@@ -29,6 +29,7 @@ import AddReservationView from './components/reservations/AddReservationView';
 import LoginView from './components/auth/LoginView';
 import SuperAdminView from './components/admin/SuperAdminView';
 import PublicBookingView from './components/booking/PublicBookingView';
+import WebsiteBookingsView from './components/booking/WebsiteBookingsView';
 import ToastNotification from './components/common/ToastNotification';
 import AccessDeniedView from './components/common/AccessDeniedView';
 import GlobalTooltip from './components/common/GlobalTooltip';
@@ -327,6 +328,7 @@ export default function App() {
         'dashboard-super': 'Super Admin | PMS SaaS',
         dashboard: 'Dashboard | HOTEL NIVASA PMS',
         reservations: 'Reservations Management | HOTEL NIVASA PMS',
+        websitebookings: 'Website Bookings | HOTEL NIVASA PMS',
         calendar: 'Calendar Tape Chart | HOTEL NIVASA PMS',
         rates: 'Rates & Inventory | HOTEL NIVASA PMS',
         housekeeping: 'Housekeeping & Rooms | HOTEL NIVASA PMS',
@@ -480,8 +482,28 @@ export default function App() {
     return record;
   };
 
+  const activePropertyIdForCounts = state.property?.id || pmsStore.propertyId;
+  const websiteBookingKeys = new Set();
+  state.reservations.forEach((r) => {
+    if (
+      r &&
+      (String(r.source || '').toLowerCase() === 'website' ||
+        String(r.channel || '').toLowerCase() === 'website' ||
+        String(r.bookingReference || '').toUpperCase().startsWith('#WEB_')) &&
+      (!r.propertyId || r.propertyId === activePropertyIdForCounts)
+    ) {
+      websiteBookingKeys.add(String(r.id || r.bookingReference));
+    }
+  });
+  (state.websiteBookings || []).forEach((r) => {
+    if (r && (!r.propertyId || r.propertyId === activePropertyIdForCounts)) {
+      websiteBookingKeys.add(String(r.id || r._firestoreDocId || r.bookingReference));
+    }
+  });
+
   const counts = {
     reservations: state.reservations.length,
+    websiteBookings: websiteBookingKeys.size,
     dirtyRooms: state.rooms.filter((r) => r.status === 'dirty').length,
     pendingDepartures: state.reservations.filter((r) => r.status === 'in_house' && r.checkOutDate === state.property.businessDate).length
   };
@@ -634,6 +656,10 @@ export default function App() {
                 navigate('/my-team');
                 return;
               }
+              if (tab === 'websitebookings') {
+                navigate('/website-bookings');
+                return;
+              }
               if (tab === 'properties') {
                 navigate(subtab ? `/properties/${subtab}` : '/properties/all');
                 return;
@@ -674,7 +700,7 @@ export default function App() {
             )}
 
         {/* Dynamic Viewport with Page Transitions */}
-        <main className={`content-viewport ${activeTab === 'reservations' || activeTab === 'dashboard' || activeTab === 'rates' || activeTab === 'guests' || activeTab === 'myteam' || activeTab === 'permissions' || activeTab === 'properties' || activeTab === 'calendar' || activeTab === 'nightaudit' || activeTab === 'housekeeping' || activeTab === 'cleaninghistory' || activeTab === 'reports' ? 'no-pad-viewport' : ''} ${activeTab === 'calendar' ? 'calendar-viewport' : ''} ${activeTab === 'rates' ? 'rates-viewport' : ''} ${activeTab === 'reservations' ? 'reservations-viewport' : ''}`}>
+        <main className={`content-viewport ${activeTab === 'reservations' || activeTab === 'dashboard' || activeTab === 'rates' || activeTab === 'guests' || activeTab === 'myteam' || activeTab === 'permissions' || activeTab === 'properties' || activeTab === 'calendar' || activeTab === 'nightaudit' || activeTab === 'housekeeping' || activeTab === 'cleaninghistory' || activeTab === 'reports' || activeTab === 'websitebookings' ? 'no-pad-viewport' : ''} ${activeTab === 'calendar' ? 'calendar-viewport' : ''} ${activeTab === 'rates' ? 'rates-viewport' : ''} ${activeTab === 'reservations' ? 'reservations-viewport' : ''}`}>
           <div key={activeTab} className="pms-page-view">
             {!canAccessRoute(state.currentUser, activeTab) ? (
               <AccessDeniedView
@@ -715,6 +741,31 @@ export default function App() {
                 pmsStore.deleteAnnouncement(noteId);
                 showToast('🗑️ Announcement removed.');
               }}
+            />
+          )}
+
+          {activeTab === 'websitebookings' && (
+            <WebsiteBookingsView
+              property={state.property}
+              reservations={state.reservations}
+              websiteBookings={state.websiteBookings || []}
+              onSelectReservation={(res) => {
+                setSelectedReservation(res);
+                setIsFolioOpen(true);
+              }}
+              onOpenVoucher={(res) => {
+                setSelectedResForVoucher(res);
+                setIsVoucherOpen(true);
+              }}
+              onEditReservation={(res) => {
+                const statusNorm = (res?.status || '').toLowerCase().replace('-', '_').replace(' ', '_');
+                if (statusNorm === 'no_show') {
+                  showToast('⚠️ No-Show reservations cannot be edited.');
+                  return;
+                }
+                navigate(`/reservations/${res.id}/edit`);
+              }}
+              showToast={showToast}
             />
           )}
 

@@ -44,6 +44,7 @@ export function hasPermission(user, permissionPath) {
 export const ROUTE_PERMISSIONS = {
   dashboard: 'dashboard.viewDashboard',
   reservations: 'reservations.view',
+  websitebookings: 'reservations.view',
   calendar: 'dashboard.viewCalendar',
   rates: 'ratesInventory.view',
   housekeeping: ['advanced.roomInventory.view', 'advanced.roomInventory.changeRoomStatus'],
@@ -79,6 +80,7 @@ export function getFirstAllowedTab(user) {
   const orderedTabs = [
     'dashboard',
     'reservations',
+    'websitebookings',
     'calendar',
     'housekeeping',
     'cleaninghistory',

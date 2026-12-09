@@ -21,6 +21,7 @@ export default function TopNav({
       case 'nightaudit': return 'Night Audit & Financial Close';
       case 'reports': return 'Financial & Manager Reports';
       case 'guests': return 'Guest Directory & CRM';
+      case 'websitebookings': return 'Website Bookings';
       case 'permissions': return 'Staff & Granular RBAC Permissions';
       case 'settings':
       case 'properties': return 'Settings';

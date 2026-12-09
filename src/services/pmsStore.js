@@ -1063,6 +1063,7 @@ class PMSStore {
     this.nightAudits = [];
     this.auditTrail = [];
     this.cleaningHistory = [];
+    this.websiteBookings = [];
     this.taxRules = JSON.parse(JSON.stringify(initialTaxRules));
     setActiveTaxRules(this.taxRules);
     this.serviceCharges = [];
@@ -1083,6 +1084,7 @@ class PMSStore {
     this.mealPlans = JSON.parse(JSON.stringify(initialMealPlans));
     this.ratePlans = JSON.parse(JSON.stringify(initialRatePlans));
     this.reservations = JSON.parse(JSON.stringify(initialReservations));
+    this.websiteBookings = [];
     this.folios = JSON.parse(JSON.stringify(initialFolios));
     this.announcements = JSON.parse(JSON.stringify(initialStaffNotes || []));
     this.otaChannels = JSON.parse(JSON.stringify(initialOtaChannels));
@@ -1131,6 +1133,7 @@ class PMSStore {
       nightAudits: this.nightAudits,
       auditTrail: this.auditTrail,
       cleaningHistory: this.cleaningHistory || [],
+      websiteBookings: this.websiteBookings || [],
       stopouts: this.stopouts,
       dailyRates: this.dailyRates,
       restrictions: this.restrictions,
@@ -1214,6 +1217,7 @@ class PMSStore {
       nightAudits: this.nightAudits,
       auditTrail: this.auditTrail,
       cleaningHistory: this.cleaningHistory || [],
+      websiteBookings: this.websiteBookings || [],
       stopouts: this.stopouts,
       dailyRates: this.dailyRates,
       restrictions: this.restrictions,
@@ -2037,6 +2041,31 @@ class PMSStore {
         }
       );
       this.unsubscribers.push(unsubClean);
+
+      // 10. Real-time Listener: Website Bookings subcollection (properties/{propertyId}/website booking)
+      const webCol = collection(db, 'properties', this.propertyId, 'website booking');
+      const unsubWebsiteBookings = onSnapshot(
+        webCol,
+        (snapshot) => {
+          const docs = snapshot.docs.map((d) => {
+            const data = d.data() || {};
+            return {
+              ...data,
+              id: data.id || d.id,
+              _firestoreDocId: d.id,
+              propertyId: data.propertyId || this.propertyId,
+              source: data.source || 'Website',
+              _fromWebsiteBookingCollection: true
+            };
+          });
+          this.websiteBookings = docs;
+          this.notify();
+        },
+        (err) => {
+          console.warn('[Firebase Firestore] Website Bookings listener note:', err?.message);
+        }
+      );
+      this.unsubscribers.push(unsubWebsiteBookings);
 
       // Keep main database (both subcollection and root mirror) 100% updated with exact room types, room numbers, and summaries
       await this.purgeObsoleteRoomsAndTypesFromCloud();
