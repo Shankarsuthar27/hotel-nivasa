@@ -50,6 +50,7 @@ export default function MyTeamView({
   const [editingMember, setEditingMember] = useState(null);
   const [previewEmailMember, setPreviewEmailMember] = useState(null);
   const [createdCredentials, setCreatedCredentials] = useState(null);
+  const [pendingDeleteTarget, setPendingDeleteTarget] = useState(null); // { type: 'member' | 'invite', member }
 
   // Action Menu dropdown state: memberId or null + fixed viewport position (avoids clipping inside overflow table)
   const [openActionMenuId, setOpenActionMenuId] = useState(null);
@@ -156,22 +157,33 @@ export default function MyTeamView({
 
   const handleRemoveInvite = (member) => {
     setOpenActionMenuId(null);
-    if (onRemoveInvitation) {
-      onRemoveInvitation(member.id);
-    }
-    if (showToast) {
-      showToast(`🗑️ Invitation to ${member.email} removed.`);
-    }
+    setPendingDeleteTarget({ type: 'invite', member });
   };
 
   const handleRemoveActiveMember = (member) => {
     setOpenActionMenuId(null);
-    if (onRemoveMember) {
-      onRemoveMember(member.id);
+    setPendingDeleteTarget({ type: 'member', member });
+  };
+
+  const handleConfirmDelete = () => {
+    if (!pendingDeleteTarget) return;
+    const { type, member } = pendingDeleteTarget;
+    if (type === 'invite') {
+      if (onRemoveInvitation) {
+        onRemoveInvitation(member.id);
+      }
+      if (showToast) {
+        showToast(`🗑️ Invitation to ${member.email} removed.`);
+      }
+    } else {
+      if (onRemoveMember) {
+        onRemoveMember(member.id);
+      }
+      if (showToast) {
+        showToast(`🗑️ Member ${member.name} removed from property.`);
+      }
     }
-    if (showToast) {
-      showToast(`🗑️ Member ${member.name} removed from property.`);
-    }
+    setPendingDeleteTarget(null);
   };
 
   return (
@@ -623,6 +635,106 @@ export default function MyTeamView({
           if (onNavigateToAccept) onNavigateToAccept(tok);
         }}
       />
+
+      {/* Confirm Delete Team Member / Invitation Modal */}
+      {pendingDeleteTarget && (
+        <div
+          onClick={() => setPendingDeleteTarget(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
+            backdropFilter: 'blur(2px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 2000,
+            padding: '1rem'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '420px',
+              backgroundColor: '#ffffff',
+              borderRadius: '14px',
+              border: '1px solid #e2e8f0',
+              boxShadow: '0 20px 40px -12px rgba(15, 23, 42, 0.22)',
+              padding: '1.5rem'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.85rem' }}>
+              <div
+                style={{
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: '10px',
+                  backgroundColor: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#dc2626',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <Trash2 size={18} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>
+                  {pendingDeleteTarget.type === 'invite' ? 'Remove Invitation?' : 'Delete Team Member?'}
+                </h3>
+                <p style={{ margin: '0.4rem 0 0', fontSize: '0.84rem', color: '#475569', lineHeight: 1.5 }}>
+                  Are you sure you want to remove{' '}
+                  <strong style={{ color: '#0f172a' }}>
+                    {pendingDeleteTarget.member?.name || pendingDeleteTarget.member?.email || 'this member'}
+                  </strong>
+                  {pendingDeleteTarget.member?.email && pendingDeleteTarget.member?.name
+                    ? ` (${pendingDeleteTarget.member.email})`
+                    : ''}
+                  ? This action cannot be undone.
+                </p>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '1.35rem' }}>
+              <button
+                type="button"
+                onClick={() => setPendingDeleteTarget(null)}
+                style={{
+                  padding: '0.5rem 0.95rem',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  color: '#334155',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                style={{
+                  padding: '0.5rem 1rem',
+                  borderRadius: '8px',
+                  border: '1px solid #dc2626',
+                  backgroundColor: '#dc2626',
+                  color: '#ffffff',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                {pendingDeleteTarget.type === 'invite' ? 'Remove Invitation' : 'Delete Member'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
