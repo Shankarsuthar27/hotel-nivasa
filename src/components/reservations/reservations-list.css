@@ -3,7 +3,8 @@
    ========================================================================== */
 
 .res-list-container {
-  width: 100%;
+  align-self: stretch;
+  margin-left: calc(0px - var(--res-page-gutter, 0px));
   background-color: transparent;
   border-radius: 0;
   border: none;

@@ -2555,7 +2555,8 @@ body.has-res-modal-open .tape-chart-container {
    ======================================================== */
 
 .res-page-container {
-  padding: 0.75rem 0.65rem 0.35rem;
+  --res-page-gutter: 0.65rem;
+  padding: 0.75rem var(--res-page-gutter) 0.35rem;
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
