@@ -196,8 +196,8 @@ export default function ReservationsView({
 
   const hasDateRange = Boolean(fromDate || toDate);
 
-  // Pagination state (15 reservations per page)
-  const PAGE_SIZE = 15;
+  // Pagination state (50 reservations per page so recent & past bookings are visible together)
+  const PAGE_SIZE = 50;
   const [currentPage, setCurrentPage] = useState(1);
 
   // Calculate dynamic tab counts
@@ -314,13 +314,11 @@ export default function ReservationsView({
         if (cmp !== 0) return cmp;
       }
 
-      const canonicalOrder = ['res_11', 'res_10', 'res_12', 'res_7', 'res_6', 'res_5', 'res_4', 'res_3', 'res_2', 'res_1'];
-      const isCanonA = canonicalOrder.includes(a.id);
-      const isCanonB = canonicalOrder.includes(b.id);
-      if (!isCanonA && isCanonB) return -1;
-      if (isCanonA && !isCanonB) return 1;
-      if (isCanonA && isCanonB) return canonicalOrder.indexOf(a.id) - canonicalOrder.indexOf(b.id);
-      return (b.createdAt || b.checkInDate || '').localeCompare(a.createdAt || a.checkInDate || '');
+      const dateCmp = String(b.createdAt || b.checkInDate || '').localeCompare(String(a.createdAt || a.checkInDate || ''));
+      if (dateCmp !== 0) return dateCmp;
+      const numA = parseInt(String(a.bookingReference || a.id || '').match(/\d+/)?.[0] || '0', 10);
+      const numB = parseInt(String(b.bookingReference || b.id || '').match(/\d+/)?.[0] || '0', 10);
+      return numB - numA;
     });
   }, [
     reservations,
