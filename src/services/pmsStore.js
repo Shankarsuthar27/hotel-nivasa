@@ -1626,6 +1626,76 @@ class PMSStore {
       );
       this.unsubscribers.push(unsubRes);
 
+      // 2b. Legacy Root Collection Listener (strictly for prop_astha_01 only)
+      if (this.isLegacyPrimaryProperty()) {
+        const rootResQuery = query(collection(db, 'reservations'), limit(500));
+        const unsubRootRes = onSnapshot(
+          rootResQuery,
+          (snapshot) => {
+            const rootDocs = snapshot.docs
+              .map((d) => {
+                const data = d.data() || {};
+                // Skip accidental audit-log shaped documents stored under /reservations
+                if (String(data.id || '').startsWith('at_') && !data.checkInDate && !data.primaryGuest) {
+                  return null;
+                }
+                if (data.id === 'res_unassigned_1' || d.id === 'res_unassigned_1') return null;
+                return {
+                  ...data,
+                  id: data.id && !String(data.id).startsWith('at_') ? data.id : d.id,
+                  _firestoreDocId: d.id,
+                  _fromLegacyRoot: true
+                };
+              })
+              .filter(Boolean);
+
+            if (rootDocs.length === 0) return;
+
+            const isDeleted = (resOrId) => {
+              if (!this.deletedReservationIds || this.deletedReservationIds.size === 0) return false;
+              return [resOrId?.id, resOrId?.bookingReference, resOrId?._firestoreDocId]
+                .filter(Boolean)
+                .some(
+                  (v) =>
+                    this.deletedReservationIds.has(String(v)) ||
+                    this.deletedReservationIds.has(String(v).trim().toLowerCase())
+                );
+            };
+
+            const resMap = new Map();
+            // Root docs first so property-scoped docs always take precedence
+            rootDocs.forEach((r) => {
+              if (r && r.id && !isDeleted(r)) {
+                resMap.set(r.id, r);
+              }
+            });
+            (this.reservations || []).forEach((r) => {
+              if (r && r.id && !isDeleted(r)) {
+                resMap.set(r.id, r);
+              }
+            });
+
+            const merged = Array.from(resMap.values());
+            merged.sort((a, b) => {
+              const dateCmp = String(b.createdAt || b.checkInDate || '').localeCompare(String(a.createdAt || a.checkInDate || ''));
+              if (dateCmp !== 0) return dateCmp;
+              const numA = parseInt(String(a.bookingReference || a.id || '').match(/\d+/)?.[0] || '0', 10);
+              const numB = parseInt(String(b.bookingReference || b.id || '').match(/\d+/)?.[0] || '0', 10);
+              return numB - numA;
+            });
+
+            this.reservations = merged;
+            this.rooms = this.sanitizeStaleOccupiedRooms(this.rooms, this.reservations);
+            this.save();
+            this.notify();
+          },
+          (err) => {
+            console.warn('[Firebase Firestore] Legacy root reservations note:', err?.message);
+          }
+        );
+        this.unsubscribers.push(unsubRootRes);
+      }
+
       // 3. Real-time Listener: Rooms from Cloud Firestore primary collection 'properties/{propertyId}/rooms'
       const roomsCol = collection(db, 'properties', this.propertyId, 'rooms');
       const unsubRooms = onSnapshot(
@@ -1823,6 +1893,31 @@ class PMSStore {
         }
       );
       this.unsubscribers.push(unsubFolios);
+
+      // 4b. Legacy Root Folios Listener (strictly for prop_astha_01 only)
+      if (this.isLegacyPrimaryProperty()) {
+        const rootFoliosQuery = query(collection(db, 'folios'), limit(500));
+        const unsubRootFolios = onSnapshot(
+          rootFoliosQuery,
+          (snapshot) => {
+            if (snapshot.empty) return;
+            const rootFolios = {};
+            snapshot.docs.forEach((d) => {
+              const data = d.data();
+              if (data && !String(data.id || '').startsWith('at_')) {
+                rootFolios[d.id] = data;
+              }
+            });
+            this.folios = { ...rootFolios, ...(this.folios || {}) };
+            this.save();
+            this.notify();
+          },
+          (err) => {
+            console.warn('[Firebase Firestore] Legacy root folios note:', err?.message);
+          }
+        );
+        this.unsubscribers.push(unsubRootFolios);
+      }
 
       // 5. Real-time Listener: Maintenance Blocks
       const mbCol = collection(db, 'properties', this.propertyId, 'maintenanceBlocks');
