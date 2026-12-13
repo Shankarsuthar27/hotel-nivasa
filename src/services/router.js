@@ -16,6 +16,7 @@ export const ROUTES = {
   HOUSEKEEPING: '/housekeeping',
   CLEANING_HISTORY: '/cleaning-history',
   NIGHT_AUDIT: '/nightaudit',
+  EXPENSES: '/expenses',
   REPORTS: '/reports',
   GUESTS: '/guests',
   MY_TEAM: '/my-team',
@@ -199,6 +200,18 @@ export function parseRoute(pathname = window.location.pathname, search = window.
     return {
       type: 'WEBSITE_BOOKINGS',
       tab: 'websitebookings',
+      pathname: cleanPath,
+      search,
+      queryParams,
+      params: {}
+    };
+  }
+
+  // Expenses: /expenses
+  if (cleanPath === '/expenses') {
+    return {
+      type: 'EXPENSES',
+      tab: 'expenses',
       pathname: cleanPath,
       search,
       queryParams,

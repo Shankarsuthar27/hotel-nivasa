@@ -233,6 +233,7 @@ class PMSStore {
           this.nightAudits = Array.isArray(parsed.nightAudits) ? parsed.nightAudits : [];
           this.auditTrail = Array.isArray(parsed.auditTrail) ? parsed.auditTrail : [];
           this.cleaningHistory = Array.isArray(parsed.cleaningHistory) ? parsed.cleaningHistory : [];
+          this.expenses = Array.isArray(parsed.expenses) ? parsed.expenses : [];
           this.stopouts = parsed.stopouts || {};
           this.dailyRates = parsed.dailyRates || { base: {}, extra_adult: {}, extra_child: {}, min_nights: {} };
           this.restrictions = parsed.restrictions || {};
@@ -497,6 +498,7 @@ class PMSStore {
         this.nightAudits = this.standardizeAndSortNightAudits(Array.from(auditMap.values()));
         this.auditTrail = parsed.auditTrail || initialAuditTrail;
         this.cleaningHistory = Array.isArray(parsed.cleaningHistory) ? parsed.cleaningHistory : [];
+        this.expenses = Array.isArray(parsed.expenses) ? parsed.expenses : [];
         if (this.auditTrail && Array.isArray(this.auditTrail)) {
           const seenKeys = new Set();
           this.auditTrail = this.auditTrail.filter(entry => {
@@ -1063,6 +1065,7 @@ class PMSStore {
     this.nightAudits = [];
     this.auditTrail = [];
     this.cleaningHistory = [];
+    this.expenses = [];
     this.websiteBookings = [];
     this.taxRules = JSON.parse(JSON.stringify(initialTaxRules));
     setActiveTaxRules(this.taxRules);
@@ -1133,6 +1136,7 @@ class PMSStore {
       nightAudits: this.nightAudits,
       auditTrail: this.auditTrail,
       cleaningHistory: this.cleaningHistory || [],
+      expenses: this.expenses || [],
       websiteBookings: this.websiteBookings || [],
       stopouts: this.stopouts,
       dailyRates: this.dailyRates,
@@ -1217,6 +1221,7 @@ class PMSStore {
       nightAudits: this.nightAudits,
       auditTrail: this.auditTrail,
       cleaningHistory: this.cleaningHistory || [],
+      expenses: this.expenses || [],
       websiteBookings: this.websiteBookings || [],
       stopouts: this.stopouts,
       dailyRates: this.dailyRates,
@@ -2041,6 +2046,41 @@ class PMSStore {
         }
       );
       this.unsubscribers.push(unsubClean);
+
+      // 9b. Real-time Listener: Hotel Expenses
+      const expCol = collection(db, 'properties', this.propertyId, 'expenses');
+      const expQuery = query(expCol, orderBy('createdAtMs', 'desc'), limit(500));
+      const unsubExpenses = onSnapshot(
+        expQuery,
+        (snapshot) => {
+          const cloudRecords = snapshot.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter((item) => !(this.inFlightDeletes && this.inFlightDeletes.has(`expenses/${item.id}`)));
+
+          const mergedMap = new Map();
+          cloudRecords.forEach((item) => {
+            if (item && item.id) mergedMap.set(item.id, item);
+          });
+
+          (this.expenses || []).forEach((item) => {
+            if (!item || !item.id) return;
+            if (this.inFlightDeletes && this.inFlightDeletes.has(`expenses/${item.id}`)) return;
+            if (!mergedMap.has(item.id) && (item._pendingSync || snapshot.metadata?.fromCache)) {
+              mergedMap.set(item.id, item);
+            }
+          });
+
+          this.expenses = Array.from(mergedMap.values()).sort(
+            (a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)
+          );
+          this.save();
+          this.notify();
+        },
+        (err) => {
+          console.warn('[Firebase Firestore] Expenses listener note:', err?.message);
+        }
+      );
+      this.unsubscribers.push(unsubExpenses);
 
       // 10. Real-time Listener: Website Bookings subcollection (properties/{propertyId}/website booking)
       const webCol = collection(db, 'properties', this.propertyId, 'website booking');
@@ -4475,6 +4515,117 @@ class PMSStore {
 
     cleanIdsToDelete.forEach((cid) => this.deleteDocFromFirestore('cleaningHistory', cid));
     auditIdsToDelete.forEach((aid) => this.deleteDocFromFirestore('auditTrail', aid));
+    this.notify();
+  }
+
+  // --- HOTEL EXPENSES MANAGEMENT ---
+
+  addExpense(expenseData) {
+    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const id = `exp_${nowMs}_${Math.random().toString(36).slice(2, 7)}`;
+    const amountNum = Number(expenseData?.amount) || 0;
+    const record = {
+      id,
+      propertyId: this.propertyId,
+      title: String(expenseData?.title || '').trim(),
+      category: String(expenseData?.category || 'Other').trim(),
+      vendor: String(expenseData?.vendor || '').trim(),
+      amount: amountNum,
+      date: String(expenseData?.date || this.property?.businessDate || nowIso.slice(0, 10)),
+      paymentType: String(expenseData?.paymentType || 'Cash').trim(),
+      referenceNumber: String(expenseData?.referenceNumber || '').trim(),
+      notes: String(expenseData?.notes || '').trim(),
+      recordedBy: this.currentUser?.name || 'Staff',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      createdAtMs: nowMs,
+      _pendingSync: true
+    };
+
+    if (!Array.isArray(this.expenses)) this.expenses = [];
+    this.expenses = [record, ...this.expenses];
+    this.save();
+
+    const { _pendingSync, ...payload } = record;
+    this.syncDocToFirestore('expenses', id, payload).then(() => {
+      this.expenses = (this.expenses || []).map((item) =>
+        item.id === id ? { ...item, _pendingSync: false } : item
+      );
+      this.save();
+    });
+
+    const refSuffix = record.referenceNumber ? ` (Ref: ${record.referenceNumber})` : '';
+    this.logAudit(
+      'EXPENSE_ADDED',
+      'EXPENSE',
+      id,
+      `Recorded expense "${record.title}" of ₹${amountNum.toLocaleString('en-IN')} via ${record.paymentType}${refSuffix}`
+    );
+    this.notify();
+    return record;
+  }
+
+  updateExpense(expenseId, updates = {}) {
+    if (!expenseId) return null;
+    const nowIso = new Date().toISOString();
+    let updatedRecord = null;
+
+    this.expenses = (this.expenses || []).map((item) => {
+      if (String(item.id) !== String(expenseId)) return item;
+      updatedRecord = {
+        ...item,
+        title: updates.title !== undefined ? String(updates.title).trim() : item.title,
+        category: updates.category !== undefined ? String(updates.category).trim() : item.category,
+        vendor: updates.vendor !== undefined ? String(updates.vendor).trim() : item.vendor,
+        amount: updates.amount !== undefined ? (Number(updates.amount) || 0) : item.amount,
+        date: updates.date !== undefined ? String(updates.date) : item.date,
+        paymentType: updates.paymentType !== undefined ? String(updates.paymentType).trim() : item.paymentType,
+        referenceNumber:
+          updates.referenceNumber !== undefined ? String(updates.referenceNumber).trim() : item.referenceNumber,
+        notes: updates.notes !== undefined ? String(updates.notes).trim() : item.notes,
+        updatedAt: nowIso,
+        _pendingSync: true
+      };
+      return updatedRecord;
+    });
+
+    if (!updatedRecord) return null;
+    this.save();
+
+    const { _pendingSync, ...payload } = updatedRecord;
+    this.syncDocToFirestore('expenses', updatedRecord.id, payload).then(() => {
+      this.expenses = (this.expenses || []).map((item) =>
+        item.id === updatedRecord.id ? { ...item, _pendingSync: false } : item
+      );
+      this.save();
+    });
+
+    this.logAudit(
+      'EXPENSE_UPDATED',
+      'EXPENSE',
+      updatedRecord.id,
+      `Updated expense "${updatedRecord.title}" — ₹${Number(updatedRecord.amount || 0).toLocaleString('en-IN')} (${updatedRecord.paymentType})`
+    );
+    this.notify();
+    return updatedRecord;
+  }
+
+  deleteExpense(expenseId) {
+    if (!expenseId) return;
+    const target = (this.expenses || []).find((item) => String(item.id) === String(expenseId));
+    this.expenses = (this.expenses || []).filter((item) => String(item.id) !== String(expenseId));
+    this.save();
+    this.deleteDocFromFirestore('expenses', String(expenseId));
+
+    if (target) {
+      this.logAudit(
+        'EXPENSE_DELETED',
+        'EXPENSE',
+        String(expenseId),
+        `Deleted expense "${target.title}" (₹${Number(target.amount || 0).toLocaleString('en-IN')})`
+      );
+    }
     this.notify();
   }
 

@@ -15,7 +15,8 @@ import {
   ShieldCheck,
   ChevronDown,
   ChevronUp,
-  History
+  History,
+  Wallet
   // Globe (temporarily unused while Website Bookings is hidden)
 } from 'lucide-react';
 import { canAccessRoute } from '../../utils/permissions';
@@ -106,6 +107,11 @@ export default function Sidebar({
       id: 'nightaudit',
       label: 'Night Audit',
       icon: FileText
+    },
+    {
+      id: 'expenses',
+      label: 'Expenses',
+      icon: Wallet
     },
     {
       id: 'reports',

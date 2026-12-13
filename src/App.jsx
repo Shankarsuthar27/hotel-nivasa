@@ -8,6 +8,7 @@ import CleaningHistoryView from './components/housekeeping/CleaningHistoryView';
 import RatesMatrixView from './components/rates/RatesMatrixView';
 import NightAuditPage from './pages/NightAuditPage';
 import ReportsView from './components/reports/ReportsView';
+import ExpensesView from './components/expenses/ExpensesView';
 import GuestCrmView from './components/guests/GuestCrmView';
 import TeamPermissionsView from './components/permissions/TeamPermissionsView';
 import MyTeamView from './components/team/MyTeamView';
@@ -335,6 +336,7 @@ export default function App() {
         housekeeping: 'Housekeeping & Rooms | HOTEL NIVASA PMS',
         cleaninghistory: 'Cleaning History | HOTEL NIVASA PMS',
         nightaudit: 'Night Audit | HOTEL NIVASA PMS',
+        expenses: 'Hotel Expenses | HOTEL NIVASA PMS',
         reports: 'Reports | HOTEL NIVASA PMS',
         guests: 'Guests CRM | HOTEL NIVASA PMS',
         myteam: 'My Team | HOTEL NIVASA PMS',
@@ -702,7 +704,7 @@ export default function App() {
             )}
 
         {/* Dynamic Viewport with Page Transitions */}
-        <main className={`content-viewport ${activeTab === 'reservations' || activeTab === 'dashboard' || activeTab === 'rates' || activeTab === 'guests' || activeTab === 'myteam' || activeTab === 'permissions' || activeTab === 'properties' || activeTab === 'calendar' || activeTab === 'nightaudit' || activeTab === 'housekeeping' || activeTab === 'cleaninghistory' || activeTab === 'reports' || activeTab === 'websitebookings' ? 'no-pad-viewport' : ''} ${activeTab === 'calendar' ? 'calendar-viewport' : ''} ${activeTab === 'rates' ? 'rates-viewport' : ''} ${activeTab === 'reservations' ? 'reservations-viewport' : ''}`}>
+        <main className={`content-viewport ${activeTab === 'reservations' || activeTab === 'dashboard' || activeTab === 'rates' || activeTab === 'guests' || activeTab === 'myteam' || activeTab === 'permissions' || activeTab === 'properties' || activeTab === 'calendar' || activeTab === 'nightaudit' || activeTab === 'housekeeping' || activeTab === 'cleaninghistory' || activeTab === 'reports' || activeTab === 'websitebookings' || activeTab === 'expenses' ? 'no-pad-viewport' : ''} ${activeTab === 'calendar' ? 'calendar-viewport' : ''} ${activeTab === 'rates' ? 'rates-viewport' : ''} ${activeTab === 'reservations' ? 'reservations-viewport' : ''}`}>
           <div key={activeTab} className="pms-page-view">
             {!canAccessRoute(state.currentUser, activeTab) ? (
               <AccessDeniedView
@@ -874,6 +876,17 @@ export default function App() {
               }}
               onAddFolioTransaction={handleAddFolioTransaction}
               onSettleFolio={handleSettleFolio}
+            />
+          )}
+
+          {activeTab === 'expenses' && (
+            <ExpensesView
+              property={state.property}
+              expenses={state.expenses || []}
+              onAddExpense={(data) => pmsStore.addExpense(data)}
+              onUpdateExpense={(id, updates) => pmsStore.updateExpense(id, updates)}
+              onDeleteExpense={(id) => pmsStore.deleteExpense(id)}
+              showToast={showToast}
             />
           )}
 

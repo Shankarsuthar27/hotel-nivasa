@@ -19,6 +19,7 @@ export default function TopNav({
       case 'cleaninghistory': return 'Room Cleaning History';
       case 'rates': return 'Rates, Inventory & Channel Manager';
       case 'nightaudit': return 'Night Audit & Financial Close';
+      case 'expenses': return 'Hotel Expenses';
       case 'reports': return 'Financial & Manager Reports';
       case 'guests': return 'Guest Directory & CRM';
       case 'websitebookings': return 'Website Bookings';
