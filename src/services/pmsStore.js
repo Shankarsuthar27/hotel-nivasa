@@ -1518,6 +1518,7 @@ class PMSStore {
           });
           const validCloudRes = cloudRes.filter((r) => {
             if (r.id === 'res_unassigned_1') return false;
+            if (r.id === 'res_14' || r.bookingReference === '#RES_14') return false;
             return true;
           });
 
@@ -1640,6 +1641,7 @@ class PMSStore {
                   return null;
                 }
                 if (data.id === 'res_unassigned_1' || d.id === 'res_unassigned_1') return null;
+                if (data.id === 'res_14' || d.id === 'res_14' || data.bookingReference === '#RES_14') return null;
                 return {
                   ...data,
                   id: data.id && !String(data.id).startsWith('at_') ? data.id : d.id,
@@ -1663,15 +1665,29 @@ class PMSStore {
             };
 
             const resMap = new Map();
-            // Root docs first so property-scoped docs always take precedence
-            rootDocs.forEach((r) => {
-              if (r && r.id && !isDeleted(r)) {
+            const existingSigs = new Set();
+            const makeSig = (r) => {
+              const gName = String(r?.primaryGuest?.name || r?.guestName || '').trim().toLowerCase();
+              const ci = String(r?.checkInDate || '').split('T')[0];
+              const co = String(r?.checkOutDate || '').split('T')[0];
+              const rm = String(r?.roomNumber || '').trim();
+              return gName ? `${gName}|${ci}|${co}|${rm}` : '';
+            };
+
+            // Property-scoped docs take precedence; skip root duplicates with same guest+dates+room
+            (this.reservations || []).forEach((r) => {
+              if (r && r.id && !isDeleted(r) && r.id !== 'res_14' && r.bookingReference !== '#RES_14') {
                 resMap.set(r.id, r);
+                const sig = makeSig(r);
+                if (sig) existingSigs.add(sig);
               }
             });
-            (this.reservations || []).forEach((r) => {
-              if (r && r.id && !isDeleted(r)) {
+            rootDocs.forEach((r) => {
+              if (!r || !r.id || isDeleted(r)) return;
+              const sig = makeSig(r);
+              if (!resMap.has(r.id) && (!sig || !existingSigs.has(sig))) {
                 resMap.set(r.id, r);
+                if (sig) existingSigs.add(sig);
               }
             });
 
