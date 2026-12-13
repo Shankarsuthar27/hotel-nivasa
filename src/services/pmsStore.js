@@ -586,6 +586,27 @@ class PMSStore {
     }
   }
 
+  dedupeRoomTypesByName(list = []) {
+    const canonicalIds = new Set(['rt_supirior', 'rt_deluxe', 'rt_double_single', 'rt_semi_deluxe']);
+    const byName = new Map();
+    (list || []).forEach((rt) => {
+      if (!rt) return;
+      const nameKey = String(rt.name || rt.id || rt.code || '').trim().toLowerCase();
+      if (!nameKey) return;
+      const existing = byName.get(nameKey);
+      if (!existing) {
+        byName.set(nameKey, { ...rt });
+        return;
+      }
+      const existingIsCanon = canonicalIds.has(String(existing.id || '').toLowerCase());
+      const nextIsCanon = canonicalIds.has(String(rt.id || '').toLowerCase());
+      if (!existingIsCanon && nextIsCanon) {
+        byName.set(nameKey, { ...rt });
+      }
+    });
+    return Array.from(byName.values());
+  }
+
   canonicalizeRoomsAndRoomTypes() {
     if (!this.isLegacyPrimaryProperty()) {
       this.roomTypes = (this.roomTypes || []).filter((rt) => rt && !(this.inFlightDeletes && this.inFlightDeletes.has(String(rt.id))));
@@ -656,15 +677,8 @@ class PMSStore {
       });
     }
 
-    // Deduplicate by ID / code while strictly preserving all user-edited fields (name, code, adults, rates)
-    const mapRt = new Map();
-    survivingTypes.forEach((rt) => {
-      const key = rt.id || rt.code;
-      if (key && !mapRt.has(key)) {
-        mapRt.set(key, { ...rt });
-      }
-    });
-    this.roomTypes = Array.from(mapRt.values());
+    // Deduplicate by normalized name (preferring canonical IDs) while preserving user-edited fields
+    this.roomTypes = this.dedupeRoomTypesByName(survivingTypes);
 
     // 2. Process physical rooms
     // Filter out invalid rooms and in-flight deleted rooms
@@ -968,29 +982,37 @@ class PMSStore {
   dedupeRatePlans(plansList) {
     const byId = new Map();
     const byCode = new Map();
+    const byName = new Map();
 
     (plansList || []).forEach((rp) => {
       if (!rp) return;
       const idKey = (rp.id || '').trim();
       const codeKey = (rp.code || '').trim().toUpperCase();
-      if (!idKey && !codeKey) return;
+      const nameKey = (rp.name || '').trim().toLowerCase();
+      if (!idKey && !codeKey && !nameKey) return;
 
-      const existing = (idKey && byId.get(idKey)) || (codeKey && byCode.get(codeKey));
+      const existing =
+        (idKey && byId.get(idKey)) ||
+        (codeKey && byCode.get(codeKey)) ||
+        (nameKey && byName.get(nameKey));
       if (!existing) {
         const item = { ...rp, id: idKey || `rp_${codeKey}`, code: codeKey || rp.code || '' };
         if (idKey) byId.set(idKey, item);
         if (codeKey) byCode.set(codeKey, item);
+        if (nameKey) byName.set(nameKey, item);
       } else {
         const prevHasRates = existing.roomTypeRates && Object.values(existing.roomTypeRates).some(r => r && (r.active || r.basePrice > 0));
         const curHasRates = rp.roomTypeRates && Object.values(rp.roomTypeRates).some(r => r && (r.active || r.basePrice > 0));
-        const canonicalId = existing.id || idKey;
-        const canonicalCode = existing.code || codeKey;
-        const merged = (curHasRates && !prevHasRates)
+        const preferIncoming = (curHasRates && !prevHasRates) || (idKey === 'rp_starting' && existing.id !== 'rp_starting');
+        const canonicalId = preferIncoming ? (idKey || existing.id) : (existing.id || idKey);
+        const canonicalCode = preferIncoming ? (codeKey || existing.code) : (existing.code || codeKey);
+        const merged = preferIncoming
           ? { ...existing, ...rp, id: canonicalId, code: canonicalCode }
           : { ...rp, ...existing, id: canonicalId, code: canonicalCode };
 
         if (canonicalId) byId.set(canonicalId, merged);
         if (canonicalCode) byCode.set(canonicalCode, merged);
+        if (nameKey) byName.set(nameKey, merged);
         if (idKey) byId.set(idKey, merged);
         if (codeKey) byCode.set(codeKey, merged);
       }
@@ -1761,12 +1783,7 @@ class PMSStore {
             return true;
           });
           if (cloudRt.length > 0) {
-            const map = new Map();
-            surviving.forEach((rt) => {
-              const key = rt.id || rt.code || rt.name;
-              if (key) map.set(key, rt);
-            });
-            this.roomTypes = Array.from(map.values());
+            this.roomTypes = this.dedupeRoomTypesByName(surviving);
             this.canonicalizeRoomsAndRoomTypes();
             this.save();
             this.notify();
@@ -2147,8 +2164,8 @@ class PMSStore {
       // Keep main database (both subcollection and root mirror) 100% updated with exact room types, room numbers, and summaries
       await this.purgeObsoleteRoomsAndTypesFromCloud();
 
-      // One-time safe migration for prop_astha_01 to renumber existing reservations & folios from 1
-      await this.migratePropAsthaSerialNumbersToOne();
+      // One-time restore of original reservation & folio serial numbers for prop_astha_01
+      await this.restoreOriginalPropAsthaSerialNumbers();
 
       this.cloudStatus = 'LIVE';
       this.notify();
@@ -2191,12 +2208,7 @@ class PMSStore {
         });
 
         if (surviving.length > 0) {
-          const map = new Map();
-          surviving.forEach((rt) => {
-            const key = rt.id || rt.code || rt.name;
-            if (key) map.set(key, rt);
-          });
-          this.roomTypes = Array.from(map.values());
+          this.roomTypes = this.dedupeRoomTypesByName(surviving);
         }
       }
 
@@ -2328,12 +2340,7 @@ class PMSStore {
           return !obsoleteRtKeys.has(id) && !obsoleteRtKeys.has(name) && !obsoleteRtKeys.has(code);
         });
 
-        const map = new Map();
-        surviving.forEach((rt) => {
-          const key = rt.id || rt.code || rt.name;
-          if (key) map.set(key, rt);
-        });
-        this.roomTypes = Array.from(map.values());
+        this.roomTypes = this.dedupeRoomTypesByName(surviving);
         this.canonicalizeRoomsAndRoomTypes();
         hasChanges = true;
       }
@@ -2995,47 +3002,46 @@ class PMSStore {
     this.deleteDocFromFirestore('announcements', noteId);
   }
 
-  // --- ONE-TIME MIGRATION: RENUMBER PROP_ASTHA_01 SERIALS FROM 1 ---
+  // --- ONE-TIME RESTORE: REVERT PROP_ASTHA_01 SERIALS BACK TO ORIGINAL NUMBERS ---
 
-  async migratePropAsthaSerialNumbersToOne() {
+  async restoreOriginalPropAsthaSerialNumbers() {
     if (!db || this.propertyId !== 'prop_astha_01' || this._serialMigrationRunning) return;
     this._serialMigrationRunning = true;
 
     try {
       const delRef = doc(db, 'properties', 'prop_astha_01', 'metadata', 'deletions');
       const delSnap = await getDoc(delRef).catch(() => null);
-      if (delSnap?.exists() && delSnap.data()?.serialRenumberedToOneV2 === true) {
+      const delData = delSnap?.exists() ? delSnap.data() : {};
+      if (delData?.serialRestoredOriginalV1 === true) {
         return;
       }
 
-      const [resSnap, folSnap, roomsSnap, auditSnap] = await Promise.all([
+      // Only run restore if the V1 migration had previously run
+      if (delData?.serialRenumberedToOneV1 !== true && delData?.serialRenumberedToOneV2 !== true) {
+        await setDoc(delRef, { serialRestoredOriginalV1: true }, { merge: true });
+        return;
+      }
+
+      const [resSnap, folSnap, roomsSnap, auditSnap, rootResSnap, rootFolSnap] = await Promise.all([
         getDocs(collection(db, 'properties', 'prop_astha_01', 'reservations')),
         getDocs(collection(db, 'properties', 'prop_astha_01', 'folios')),
         getDocs(collection(db, 'properties', 'prop_astha_01', 'rooms')),
-        getDocs(collection(db, 'properties', 'prop_astha_01', 'auditTrail'))
+        getDocs(collection(db, 'properties', 'prop_astha_01', 'auditTrail')),
+        getDocs(collection(db, 'reservations')).catch(() => ({ docs: [] })),
+        getDocs(collection(db, 'folios')).catch(() => ({ docs: [] }))
       ]);
 
       const rawReservations = resSnap.docs.map((d) => ({ _docId: d.id, ...d.data() }));
       const rawFolios = folSnap.docs.map((d) => ({ _docId: d.id, ...d.data() }));
 
-      // Sort chronologically by Check-In Date ascending, then createdAt ascending, so oldest stay is #RES_1 / FOL_1
-      rawReservations.sort((a, b) => {
-        const ciA = String(a.checkInDate || '').split('T')[0];
-        const ciB = String(b.checkInDate || '').split('T')[0];
-        const ciCmp = ciA.localeCompare(ciB);
-        if (ciCmp !== 0) return ciCmp;
-        const crA = String(a.createdAt || '');
-        const crB = String(b.createdAt || '');
-        const crCmp = crA.localeCompare(crB);
-        if (crCmp !== 0) return crCmp;
-        const nA = parseInt(String(a.id || a._docId || '').match(/\d+/)?.[0] || '0', 10);
-        const nB = parseInt(String(b.id || b._docId || '').match(/\d+/)?.[0] || '0', 10);
-        return nA - nB;
+      const rootBySig = new Map();
+      (rootResSnap.docs || []).forEach((d) => {
+        const r = { _docId: d.id, ...d.data() };
+        const gName = String(r.primaryGuest?.name || r.guestName || '').trim().toLowerCase();
+        const ci = String(r.checkInDate || '').split('T')[0];
+        const co = String(r.checkOutDate || '').split('T')[0];
+        if (gName) rootBySig.set(`${gName}|${ci}|${co}`, r);
       });
-
-      const oldResToSeq = new Map();
-      const oldFolToSeq = new Map();
-      const ops = [];
 
       const folioById = new Map();
       rawFolios.forEach((f) => {
@@ -3043,174 +3049,200 @@ class PMSStore {
         if (f.id) folioById.set(f.id, f);
         if (f.reservationId) folioById.set(`res:${f.reservationId}`, f);
       });
+      const rootFolioById = new Map();
+      (rootFolSnap.docs || []).forEach((d) => {
+        const f = { _docId: d.id, ...d.data() };
+        rootFolioById.set(d.id, f);
+        if (f.id) rootFolioById.set(f.id, f);
+      });
 
-      let needsWork = false;
-      rawReservations.forEach((res, idx) => {
-        const seq = idx + 1;
-        const newResId = `res_${seq}`;
-        const newRef = `#RES_${seq}`;
-        const newFolId = `fol_${seq}`;
-        const newFolNumber = `FOL_${seq}`;
-
-        const oldResId = res.id || res._docId;
-        const oldRef = res.bookingReference || `#${oldResId}`;
-        const oldFolId = res.folioId || `fol_${String(oldResId).replace(/^res_/, '')}`;
-
-        oldResToSeq.set(res._docId, seq);
-        if (oldResId) oldResToSeq.set(oldResId, seq);
-        if (oldRef) oldResToSeq.set(oldRef, seq);
-        if (oldFolId) oldFolToSeq.set(oldFolId, seq);
-
-        const matchedFolio =
-          folioById.get(oldFolId) ||
-          folioById.get(`res:${oldResId}`) ||
-          folioById.get(`res:${res._docId}`);
-        if (matchedFolio) {
-          oldFolToSeq.set(matchedFolio._docId, seq);
-          if (matchedFolio.id) oldFolToSeq.set(matchedFolio.id, seq);
+      const extractOriginalNum = (res) => {
+        // 1. Check root /reservations match by guest + dates
+        const gName = String(res.primaryGuest?.name || res.guestName || '').trim().toLowerCase();
+        const ci = String(res.checkInDate || '').split('T')[0];
+        const co = String(res.checkOutDate || '').split('T')[0];
+        const rootMatch = gName ? rootBySig.get(`${gName}|${ci}|${co}`) : null;
+        if (rootMatch) {
+          const m = String(rootMatch.bookingReference || rootMatch.id || rootMatch._docId || '').match(/\d+/);
+          if (m) return parseInt(m[0], 10);
         }
+        // 2. Check embedded auditLogs details for original #RES_NNN / FOL_NNN
+        if (Array.isArray(res.auditLogs)) {
+          for (const log of res.auditLogs) {
+            const m = String(log?.details || '').match(/#?(?:RES|FOL)_(\d+)/i);
+            if (m) {
+              const n = parseInt(m[1], 10);
+              if (n >= 100) return n;
+            }
+          }
+        }
+        return null;
+      };
 
-        if (
-          res._docId !== newResId ||
-          res.id !== newResId ||
-          res.bookingReference !== newRef ||
-          res.folioId !== newFolId ||
-          (matchedFolio && (matchedFolio._docId !== newFolId || matchedFolio.folioNumber !== newFolNumber))
-        ) {
-          needsWork = true;
+      const usedNums = new Set();
+      const ops = [];
+      const curResToOrigNum = new Map();
+      const curFolToOrigNum = new Map();
+      const restoredResList = [];
+      const restoredFoliosMap = {};
+
+      // First pass: assign known original numbers
+      const assigned = rawReservations.map((res) => {
+        const origNum = extractOriginalNum(res);
+        if (origNum && !usedNums.has(origNum)) {
+          usedNums.add(origNum);
+          return { res, targetNum: origNum };
+        }
+        return { res, targetNum: null };
+      });
+
+      // Second pass: keep current number if not colliding, else next available
+      let fallbackCursor = 1;
+      assigned.forEach((entry) => {
+        if (entry.targetNum !== null) return;
+        const curNumMatch = String(entry.res.bookingReference || entry.res.id || '').match(/\d+/);
+        const curNum = curNumMatch ? parseInt(curNumMatch[0], 10) : null;
+        if (curNum && !usedNums.has(curNum)) {
+          usedNums.add(curNum);
+          entry.targetNum = curNum;
+        } else {
+          while (usedNums.has(fallbackCursor)) fallbackCursor += 1;
+          usedNums.add(fallbackCursor);
+          entry.targetNum = fallbackCursor;
         }
       });
 
-      if (needsWork) {
-        // 1. Recreate reservations & folios with sequential IDs (1..N)
-        const newResDocIds = new Set();
-        const newFolDocIds = new Set();
+      const newResDocIds = new Set();
+      const newFolDocIds = new Set();
 
-        rawReservations.forEach((res, idx) => {
-          const seq = idx + 1;
-          const newResId = `res_${seq}`;
-          const newRef = `#RES_${seq}`;
-          const newFolId = `fol_${seq}`;
-          const newFolNumber = `FOL_${seq}`;
-          newResDocIds.add(newResId);
-          newFolDocIds.add(newFolId);
+      assigned.forEach(({ res, targetNum }) => {
+        const targetResId = `res_${targetNum}`;
+        const targetRef = `#RES_${targetNum}`;
+        const targetFolId = `fol_${targetNum}`;
+        const targetFolNum = `FOL_${targetNum}`;
+        newResDocIds.add(targetResId);
+        newFolDocIds.add(targetFolId);
 
-          const oldResId = res.id || res._docId;
-          const oldFolId = res.folioId || `fol_${String(oldResId).replace(/^res_/, '')}`;
-          const matchedFolio =
-            folioById.get(oldFolId) ||
-            folioById.get(`res:${oldResId}`) ||
-            folioById.get(`res:${res._docId}`);
+        const curResId = res.id || res._docId;
+        const curRef = res.bookingReference || `#${curResId}`;
+        const curFolId = res.folioId || `fol_${String(curResId).replace(/^res_/, '')}`;
 
-          const { _docId, ...cleanRes } = res;
+        curResToOrigNum.set(res._docId, targetNum);
+        if (curResId) curResToOrigNum.set(curResId, targetNum);
+        if (curRef) curResToOrigNum.set(curRef, targetNum);
+        if (curFolId) curFolToOrigNum.set(curFolId, targetNum);
+
+        const matchedFolio =
+          folioById.get(curFolId) ||
+          folioById.get(`res:${curResId}`) ||
+          folioById.get(`res:${res._docId}`) ||
+          rootFolioById.get(targetFolId);
+
+        if (matchedFolio) {
+          curFolToOrigNum.set(matchedFolio._docId, targetNum);
+          if (matchedFolio.id) curFolToOrigNum.set(matchedFolio.id, targetNum);
+        }
+
+        const { _docId, ...cleanRes } = res;
+        const restoredRes = {
+          ...cleanRes,
+          id: targetResId,
+          bookingReference: targetRef,
+          folioId: targetFolId,
+          _firestoreDocId: targetResId
+        };
+        restoredResList.push(restoredRes);
+        ops.push({
+          type: 'set',
+          ref: doc(db, 'properties', 'prop_astha_01', 'reservations', targetResId),
+          data: restoredRes
+        });
+
+        if (matchedFolio) {
+          const { _docId: _fDocId, ...cleanFol } = matchedFolio;
+          const restoredFol = {
+            ...cleanFol,
+            id: targetFolId,
+            folioNumber: targetFolNum,
+            reservationId: targetResId
+          };
+          restoredFoliosMap[targetFolId] = restoredFol;
           ops.push({
             type: 'set',
-            ref: doc(db, 'properties', 'prop_astha_01', 'reservations', newResId),
-            data: {
-              ...cleanRes,
-              id: newResId,
-              bookingReference: newRef,
-              folioId: newFolId,
-              _firestoreDocId: newResId
-            }
+            ref: doc(db, 'properties', 'prop_astha_01', 'folios', targetFolId),
+            data: restoredFol
           });
+        }
+      });
 
-          if (matchedFolio) {
-            const { _docId: _fDocId, ...cleanFol } = matchedFolio;
-            ops.push({
-              type: 'set',
-              ref: doc(db, 'properties', 'prop_astha_01', 'folios', newFolId),
-              data: {
-                ...cleanFol,
-                id: newFolId,
-                folioNumber: newFolNumber,
-                reservationId: newResId
-              }
-            });
-          }
-        });
+      rawReservations.forEach((res) => {
+        if (!newResDocIds.has(res._docId)) {
+          ops.push({
+            type: 'delete',
+            ref: doc(db, 'properties', 'prop_astha_01', 'reservations', res._docId)
+          });
+        }
+      });
+      rawFolios.forEach((fol) => {
+        if (!newFolDocIds.has(fol._docId)) {
+          ops.push({
+            type: 'delete',
+            ref: doc(db, 'properties', 'prop_astha_01', 'folios', fol._docId)
+          });
+        }
+      });
 
-        // 2. Delete old non-matching reservation & folio doc IDs
-        rawReservations.forEach((res) => {
-          if (!newResDocIds.has(res._docId)) {
-            ops.push({
-              type: 'delete',
-              ref: doc(db, 'properties', 'prop_astha_01', 'reservations', res._docId)
-            });
-          }
-        });
-        rawFolios.forEach((fol) => {
-          if (!newFolDocIds.has(fol._docId)) {
-            ops.push({
-              type: 'delete',
-              ref: doc(db, 'properties', 'prop_astha_01', 'folios', fol._docId)
-            });
-          }
-        });
+      roomsSnap.docs.forEach((rDoc) => {
+        const rData = rDoc.data();
+        if (rData?.currentReservationId && curResToOrigNum.has(rData.currentReservationId)) {
+          const num = curResToOrigNum.get(rData.currentReservationId);
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'properties', 'prop_astha_01', 'rooms', rDoc.id),
+            data: { currentReservationId: `res_${num}` },
+            merge: true
+          });
+        }
+      });
 
-        // 3. Update occupied rooms' currentReservationId
-        roomsSnap.docs.forEach((rDoc) => {
-          const rData = rDoc.data();
-          if (rData?.currentReservationId && oldResToSeq.has(rData.currentReservationId)) {
-            const seq = oldResToSeq.get(rData.currentReservationId);
-            ops.push({
-              type: 'set',
-              ref: doc(db, 'properties', 'prop_astha_01', 'rooms', rDoc.id),
-              data: { currentReservationId: `res_${seq}` },
-              merge: true
-            });
+      auditSnap.docs.forEach((aDoc) => {
+        const aData = aDoc.data();
+        const updates = {};
+        if (aData?.reservationId && curResToOrigNum.has(aData.reservationId)) {
+          updates.reservationId = `res_${curResToOrigNum.get(aData.reservationId)}`;
+        }
+        if (aData?.bookingReference && curResToOrigNum.has(aData.bookingReference)) {
+          updates.bookingReference = `#RES_${curResToOrigNum.get(aData.bookingReference)}`;
+        }
+        if (aData?.entityId && curResToOrigNum.has(aData.entityId)) {
+          updates.entityId = `#RES_${curResToOrigNum.get(aData.entityId)}`;
+        }
+        if (aData?.folioNumber) {
+          const folKey = String(aData.folioNumber).toLowerCase();
+          if (curFolToOrigNum.has(folKey)) {
+            updates.folioNumber = `FOL_${curFolToOrigNum.get(folKey)}`;
           }
-        });
+        }
+        if (Object.keys(updates).length > 0) {
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'properties', 'prop_astha_01', 'auditTrail', aDoc.id),
+            data: updates,
+            merge: true
+          });
+        }
+      });
 
-        // 4. Update auditTrail references
-        auditSnap.docs.forEach((aDoc) => {
-          const aData = aDoc.data();
-          const updates = {};
-          if (aData?.reservationId && oldResToSeq.has(aData.reservationId)) {
-            const seq = oldResToSeq.get(aData.reservationId);
-            updates.reservationId = `res_${seq}`;
-          }
-          if (aData?.bookingReference && oldResToSeq.has(aData.bookingReference)) {
-            const seq = oldResToSeq.get(aData.bookingReference);
-            updates.bookingReference = `#RES_${seq}`;
-          }
-          if (aData?.entityId && oldResToSeq.has(aData.entityId)) {
-            const seq = oldResToSeq.get(aData.entityId);
-            updates.entityId = `#RES_${seq}`;
-          }
-          if (aData?.folioNumber) {
-            const folKey = String(aData.folioNumber).toLowerCase();
-            if (oldFolToSeq.has(folKey)) {
-              updates.folioNumber = `FOL_${oldFolToSeq.get(folKey)}`;
-            }
-          }
-          if (Object.keys(updates).length > 0) {
-            ops.push({
-              type: 'set',
-              ref: doc(db, 'properties', 'prop_astha_01', 'auditTrail', aDoc.id),
-              data: updates,
-              merge: true
-            });
-          }
-        });
-      }
-
-      // 5. Clear old 378+ deletedReservationIds & mark migration done
       ops.push({
         type: 'set',
         ref: delRef,
-        data: {
-          deletedReservationIds: [],
-          serialRenumberedToOneV1: true,
-          serialRenumberedToOneV2: true
-        },
+        data: { serialRestoredOriginalV1: true },
         merge: true
       });
 
-      // Commit in safe chunks of 400 operations
-      for (let i = 0; i < ops.length; i += 400) {
+      for (let i = 0; i < ops.length; i += 50) {
         const batch = writeBatch(db);
-        const chunk = ops.slice(i, i + 400);
+        const chunk = ops.slice(i, i + 50);
         chunk.forEach((op) => {
           if (op.type === 'delete') {
             batch.delete(op.ref);
@@ -3223,51 +3255,13 @@ class PMSStore {
         await batch.commit();
       }
 
-      // Update in-memory state immediately so no stale pre-migration IDs remain
-      if (needsWork) {
-        const migratedRes = [];
-        const migratedFolios = {};
-        rawReservations.forEach((res, idx) => {
-          const seq = idx + 1;
-          const newResId = `res_${seq}`;
-          const newRef = `#RES_${seq}`;
-          const newFolId = `fol_${seq}`;
-          const newFolNumber = `FOL_${seq}`;
-          const oldResId = res.id || res._docId;
-          const oldFolId = res.folioId || `fol_${String(oldResId).replace(/^res_/, '')}`;
-          const matchedFolio =
-            folioById.get(oldFolId) ||
-            folioById.get(`res:${oldResId}`) ||
-            folioById.get(`res:${res._docId}`);
-
-          const { _docId, ...cleanRes } = res;
-          migratedRes.push({
-            ...cleanRes,
-            id: newResId,
-            bookingReference: newRef,
-            folioId: newFolId,
-            _firestoreDocId: newResId
-          });
-          if (matchedFolio) {
-            const { _docId: _fDocId, ...cleanFol } = matchedFolio;
-            migratedFolios[newFolId] = {
-              ...cleanFol,
-              id: newFolId,
-              folioNumber: newFolNumber,
-              reservationId: newResId
-            };
-          }
-        });
-        this.reservations = migratedRes;
-        this.folios = migratedFolios;
-      }
-
-      this.deletedReservationIds = new Set();
+      this.reservations = restoredResList;
+      this.folios = restoredFoliosMap;
       this.save();
       this.notify();
-      console.log(`✅ [Migration] Renumbered ${rawReservations.length} reservations & folios from 1.`);
+      console.log(`✅ [Restore] Restored original serial numbers for ${restoredResList.length} reservations.`);
     } catch (err) {
-      console.warn('[Migration] Serial renumber note:', err?.message || err);
+      console.warn('[Restore] Original serial restore note:', err?.message || err);
     } finally {
       this._serialMigrationRunning = false;
     }
@@ -3276,7 +3270,7 @@ class PMSStore {
   // --- RESERVATIONS & BOOKING ENGINE ---
 
   async createReservation(bookingData) {
-    let maxNum = 0;
+    let maxNum = 370;
     const considerNum = (valStr) => {
       const numMatch = String(valStr || '').match(/\d+/);
       if (numMatch) {
@@ -3292,12 +3286,24 @@ class PMSStore {
       considerNum(r._firestoreDocId);
     });
     Object.keys(this.folios || {}).forEach(fid => considerNum(fid));
+    if (this.deletedReservationIds) {
+      this.deletedReservationIds.forEach(delId => considerNum(delId));
+    }
 
-    let nextNum = Math.max(maxNum + 1, 1);
+    let nextNum = Math.max(maxNum + 1, 378);
     const isIdTakenOrDeleted = (num) => {
       const cId = `res_${num}`;
       const cRef = `#RES_${num}`;
       const cFol = `fol_${num}`;
+      if (this.deletedReservationIds) {
+        if (
+          this.deletedReservationIds.has(cId) ||
+          this.deletedReservationIds.has(cRef) ||
+          this.deletedReservationIds.has(cRef.toLowerCase())
+        ) {
+          return true;
+        }
+      }
       if ((this.reservations || []).some(r => r.id === cId || r.bookingReference === cRef)) {
         return true;
       }

@@ -279,7 +279,9 @@ export default function ReservationsView({
       // Search query
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const nameMatch = r.primaryGuest?.name?.toLowerCase().includes(q);
+        const nameMatch =
+          r.primaryGuest?.name?.toLowerCase().includes(q) ||
+          r.guestName?.toLowerCase().includes(q);
         const refMatch = r.bookingReference?.toLowerCase().includes(q);
         const phoneMatch = r.primaryGuest?.phone?.toLowerCase().includes(q);
         const emailMatch = r.primaryGuest?.email?.toLowerCase().includes(q);

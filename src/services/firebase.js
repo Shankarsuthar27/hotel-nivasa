@@ -34,33 +34,14 @@ if (!isFirebaseConfigured && typeof console !== 'undefined') {
 // Initialize Firebase App only when environment credentials are provided
 export const app = isFirebaseConfigured ? initializeApp(firebaseConfig) : null;
 
-// Clean up stale Firestore multi-tab state keys from localStorage that exceed the 5MB browser quota
-if (typeof window !== 'undefined' && window.localStorage) {
-  try {
-    const keysToPurge = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith('firestore_')) {
-        keysToPurge.push(k);
-      }
-    }
-    keysToPurge.forEach((k) => localStorage.removeItem(k));
-  } catch (_) {}
-}
-
-// Initialize Cloud Firestore using multi-tab persistent IndexedDB cache.
-// Serves documents from local disk across refreshes/tabs (slashing cold read spikes),
-// while maintaining live cloud synchronization across terminals.
+// Initialize Cloud Firestore with memoryLocalCache to avoid IndexedDB InvalidBlob / multi-tab lease errors.
 let firestoreInstance = null;
 if (app) {
   try {
     firestoreInstance = initializeFirestore(app, {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager()
-      })
+      localCache: memoryLocalCache()
     });
   } catch (e) {
-    console.warn('[Firebase] Persistent cache init notice, falling back to default:', e);
     try {
       firestoreInstance = getFirestore(app);
     } catch (err) {
