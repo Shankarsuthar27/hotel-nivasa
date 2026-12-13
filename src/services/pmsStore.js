@@ -1122,22 +1122,39 @@ class PMSStore {
   }
 
   save() {
+    const stripLargeDataUrls = (val) => {
+      if (typeof val === 'string') {
+        return val.startsWith('data:') && val.length > 2048 ? '' : val;
+      }
+      if (Array.isArray(val)) {
+        return val.map(stripLargeDataUrls);
+      }
+      if (val && typeof val === 'object') {
+        const out = {};
+        for (const key of Object.keys(val)) {
+          out[key] = stripLargeDataUrls(val[key]);
+        }
+        return out;
+      }
+      return val;
+    };
+
     const payload = {
-      property: this.property,
+      property: stripLargeDataUrls(this.property),
       roomTypes: this.roomTypes,
       rooms: this.rooms,
       mealPlans: this.mealPlans,
       ratePlans: this.ratePlans,
-      reservations: this.reservations,
+      reservations: stripLargeDataUrls(this.reservations),
       folios: this.folios,
       announcements: this.announcements,
       otaChannels: this.otaChannels,
-      teamMembers: this.teamMembers,
-      nightAudits: this.nightAudits,
-      auditTrail: this.auditTrail,
-      cleaningHistory: this.cleaningHistory || [],
-      expenses: this.expenses || [],
-      websiteBookings: this.websiteBookings || [],
+      teamMembers: stripLargeDataUrls(this.teamMembers),
+      nightAudits: (this.nightAudits || []).slice(0, 15),
+      auditTrail: (this.auditTrail || []).slice(0, 40),
+      cleaningHistory: (this.cleaningHistory || []).slice(0, 50),
+      expenses: (this.expenses || []).slice(0, 100),
+      websiteBookings: (this.websiteBookings || []).slice(0, 50),
       stopouts: this.stopouts,
       dailyRates: this.dailyRates,
       restrictions: this.restrictions,
@@ -1166,7 +1183,6 @@ class PMSStore {
       }
       localStorage.setItem(activeStorageKey, JSON.stringify(payload));
     } catch (e) {
-      console.warn('LocalStorage write warning:', e);
       if (typeof window !== 'undefined' && window.localStorage) {
         try {
           for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -1182,9 +1198,15 @@ class PMSStore {
               localStorage.removeItem(k);
             }
           }
-          payload.auditTrail = (payload.auditTrail || []).slice(0, 20);
+          payload.auditTrail = [];
+          payload.cleaningHistory = [];
+          payload.nightAudits = [];
+          payload.dailyRates = { base: {}, extra_adult: {}, extra_child: {}, min_nights: {} };
+          payload.reservations = (payload.reservations || []).slice(0, 60);
           localStorage.setItem(activeStorageKey, JSON.stringify(payload));
-        } catch (_) {}
+        } catch (_) {
+          // Firestore remains the authoritative store; skip localStorage cache silently if still over quota
+        }
       }
     }
     this.notify();
