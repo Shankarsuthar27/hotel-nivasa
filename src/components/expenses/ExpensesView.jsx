@@ -82,6 +82,7 @@ export default function ExpensesView({
   // Add / Edit Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
+  const [isManualCategory, setIsManualCategory] = useState(false);
   const [formError, setFormError] = useState('');
   const [form, setForm] = useState({
     title: '',
@@ -101,6 +102,16 @@ export default function ExpensesView({
     () => PAYMENT_TYPES.find((p) => p.id === form.paymentType) || PAYMENT_TYPES[0],
     [form.paymentType]
   );
+
+  const allCategoryOptions = useMemo(() => {
+    const set = new Set(EXPENSE_CATEGORIES);
+    (expenses || []).forEach((item) => {
+      if (item?.category && String(item.category).trim()) {
+        set.add(String(item.category).trim());
+      }
+    });
+    return Array.from(set);
+  }, [expenses]);
 
   const filteredExpenses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -146,6 +157,7 @@ export default function ExpensesView({
 
   const openAddModal = () => {
     setEditingExpense(null);
+    setIsManualCategory(false);
     setFormError('');
     setForm({
       title: '',
@@ -161,11 +173,13 @@ export default function ExpensesView({
   };
 
   const openEditModal = (exp) => {
+    const expCat = exp.category || 'Other';
     setEditingExpense(exp);
+    setIsManualCategory(Boolean(expCat && !EXPENSE_CATEGORIES.includes(expCat)));
     setFormError('');
     setForm({
       title: exp.title || '',
-      category: exp.category || 'Other',
+      category: expCat,
       vendor: exp.vendor || '',
       amount: exp.amount !== undefined ? String(exp.amount) : '',
       date: exp.date || defaultDate,
@@ -180,10 +194,15 @@ export default function ExpensesView({
     e.preventDefault();
     setFormError('');
     const cleanTitle = form.title.trim();
+    const cleanCategory = form.category.trim();
     const amountNum = Number(form.amount);
 
     if (!cleanTitle) {
       setFormError('Please enter an expense title / description.');
+      return;
+    }
+    if (!cleanCategory) {
+      setFormError('Please enter a category name.');
       return;
     }
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
@@ -197,7 +216,7 @@ export default function ExpensesView({
 
     const payload = {
       title: cleanTitle,
-      category: form.category,
+      category: cleanCategory,
       vendor: form.vendor.trim(),
       amount: amountNum,
       date: form.date || defaultDate,
@@ -439,7 +458,7 @@ export default function ExpensesView({
             style={{ ...controlStyle, fontWeight: 500 }}
           >
             <option value="ALL">All Categories</option>
-            {EXPENSE_CATEGORIES.map((cat) => (
+            {allCategoryOptions.map((cat) => (
               <option key={cat} value={cat}>
                 {cat}
               </option>
@@ -859,8 +878,24 @@ export default function ExpensesView({
                     Category
                   </label>
                   <select
-                    value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })}
+                    value={
+                      isManualCategory || (form.category && !EXPENSE_CATEGORIES.includes(form.category))
+                        ? '__manual__'
+                        : form.category
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__manual__') {
+                        setIsManualCategory(true);
+                        setForm({
+                          ...form,
+                          category: EXPENSE_CATEGORIES.includes(form.category) ? '' : form.category
+                        });
+                      } else {
+                        setIsManualCategory(false);
+                        setForm({ ...form, category: val });
+                      }
+                    }}
                     style={{ ...controlStyle, width: '100%' }}
                   >
                     {EXPENSE_CATEGORIES.map((cat) => (
@@ -868,7 +903,17 @@ export default function ExpensesView({
                         {cat}
                       </option>
                     ))}
+                    <option value="__manual__">Other (Manual)</option>
                   </select>
+                  {(isManualCategory || (form.category && !EXPENSE_CATEGORIES.includes(form.category))) && (
+                    <input
+                      type="text"
+                      value={form.category}
+                      onChange={(e) => setForm({ ...form, category: e.target.value })}
+                      placeholder="Type category (e.g. Generator Fuel)"
+                      style={{ ...controlStyle, width: '100%', marginTop: '0.45rem' }}
+                    />
+                  )}
                 </div>
 
                 <div>
