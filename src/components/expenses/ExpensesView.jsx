@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
+import CustomDatePicker from '../common/CustomDatePicker';
 import {
   Wallet,
   Plus,
@@ -33,6 +34,16 @@ const PAYMENT_TYPES = [
   { id: 'Card', label: 'Card', refLabel: 'Card Slip / Auth Ref *', refPlaceholder: 'e.g. AUTH-9931', refRequired: true },
   { id: 'Bank Transfer', label: 'Bank Transfer', refLabel: 'NEFT / IMPS / RTGS Ref *', refPlaceholder: 'e.g. NEFT-882910', refRequired: true }
 ];
+
+function formatDisplayDate(val) {
+  if (!val) return '—';
+  const clean = String(val).trim();
+  const isoMatch = clean.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) {
+    return `${isoMatch[3].padStart(2, '0')}/${isoMatch[2].padStart(2, '0')}/${isoMatch[1]}`;
+  }
+  return clean;
+}
 
 function getPaymentBadgeStyle(type) {
   switch (type) {
@@ -242,7 +253,7 @@ export default function ExpensesView({
     }
     const rows = filteredExpenses.map((item, idx) => ({
       'S.No': idx + 1,
-      Date: item.date || '',
+      Date: item.date ? formatDisplayDate(item.date) : '',
       'Expense Title': item.title || '',
       Category: item.category || '',
       'Vendor / Payee': item.vendor || '',
@@ -465,21 +476,23 @@ export default function ExpensesView({
             ))}
           </select>
 
-          <input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            title="From Date"
-            style={controlStyle}
-          />
+          <div style={{ width: '140px' }}>
+            <CustomDatePicker
+              value={dateFrom}
+              placeholder="From date"
+              onChange={(val) => setDateFrom(val)}
+              style={{ height: '38px' }}
+            />
+          </div>
           <span style={{ color: '#94a3b8', fontSize: '0.76rem' }}>–</span>
-          <input
-            type="date"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            title="To Date"
-            style={controlStyle}
-          />
+          <div style={{ width: '140px' }}>
+            <CustomDatePicker
+              value={dateTo}
+              placeholder="To date"
+              onChange={(val) => setDateTo(val)}
+              style={{ height: '38px' }}
+            />
+          </div>
 
           {hasActiveFilters && (
             <button
@@ -635,7 +648,7 @@ export default function ExpensesView({
                   return (
                     <tr key={item.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '0.9rem 1.1rem', whiteSpace: 'nowrap', color: '#475569', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
-                        {item.date || '—'}
+                        {formatDisplayDate(item.date)}
                       </td>
                       <td style={{ padding: '0.9rem 1rem' }}>
                         <div style={{ fontWeight: 600, color: '#0f172a' }}>{item.title}</div>
@@ -961,11 +974,11 @@ export default function ExpensesView({
                   <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 600, color: '#334155', marginBottom: '4px' }}>
                     Date *
                   </label>
-                  <input
-                    type="date"
+                  <CustomDatePicker
                     value={form.date}
-                    onChange={(e) => setForm({ ...form, date: e.target.value })}
-                    style={{ ...controlStyle, width: '100%' }}
+                    placeholder="DD/MM/YYYY"
+                    onChange={(val) => setForm({ ...form, date: val })}
+                    style={{ height: '38px' }}
                   />
                 </div>
               </div>
