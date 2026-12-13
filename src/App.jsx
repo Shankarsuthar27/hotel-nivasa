@@ -504,10 +504,42 @@ export default function App() {
     }
   });
 
+  const dirtyRoomsCount = state.rooms.filter((r) => {
+    if (!r || r.status !== 'dirty') return false;
+    const rNum = String(r.roomNumber || '').trim();
+    const rId = String(r.id || '').trim();
+    const isOccupied = state.reservations.some((res) => {
+      if (!res) return false;
+      const normStatus = String(res.status || '').toLowerCase().replace(/[\s-]+/g, '_');
+      if (normStatus !== 'in_house' && normStatus !== 'checked_in') return false;
+      const matchesRoom = (candRoomId, candRoomNumber) => {
+        const cId = String(candRoomId || '').trim();
+        const cNum = String(candRoomNumber || '').trim().replace(/^rm_/, '');
+        return Boolean(
+          (cId && (cId === rId || (rNum && (cId === `rm_${rNum}` || cId === rNum)))) ||
+          (rNum && cNum && cNum === rNum)
+        );
+      };
+      if (matchesRoom(res.roomId, res.roomNumber || res.roomNum)) return true;
+      const groupRooms = Array.isArray(res.allocatedRooms) && res.allocatedRooms.length > 0
+        ? res.allocatedRooms
+        : (Array.isArray(res.configuredRooms) ? res.configuredRooms : []);
+      return groupRooms.some((ar) => {
+        if (!ar) return false;
+        const arStatus = String(ar.status || '').toLowerCase().replace(/[\s-]+/g, '_');
+        if (arStatus === 'checked_out' || arStatus === 'cancelled' || arStatus === 'canceled' || arStatus === 'no_show' || arStatus === 'departed') {
+          return false;
+        }
+        return matchesRoom(ar.roomId || ar.id, ar.roomNumber || ar.roomNum);
+      });
+    });
+    return !isOccupied;
+  }).length;
+
   const counts = {
     reservations: state.reservations.length,
     websiteBookings: websiteBookingKeys.size,
-    dirtyRooms: state.rooms.filter((r) => r.status === 'dirty').length,
+    dirtyRooms: dirtyRoomsCount,
     pendingDepartures: state.reservations.filter((r) => r.status === 'in_house' && r.checkOutDate === state.property.businessDate).length
   };
 
