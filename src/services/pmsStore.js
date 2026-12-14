@@ -1073,6 +1073,7 @@ class PMSStore {
       checkInTime: '14:00',
       checkOutTime: '11:00',
       currency: 'INR',
+      invoicePrefix: 'INV',
       ...propertyMeta
     };
     this.roomTypes = [];
@@ -1473,10 +1474,21 @@ class PMSStore {
           // 4. Process cloud-deleted reservations by ID / bookingReference / _firestoreDocId
           if (Array.isArray(data.reservations) && data.reservations.length > 0) {
             if (!this.deletedReservationIds) this.deletedReservationIds = new Set();
+            const delUpdatedMs = data.updatedAt ? Date.parse(data.updatedAt) : 0;
+            const activeReusedIds = new Set();
+            (this.reservations || []).forEach((r) => {
+              if (!r || !r.id) return;
+              const resCreatedMs = r.createdAt ? Date.parse(r.createdAt) : 0;
+              if (r._pendingSync || (delUpdatedMs > 0 && resCreatedMs > delUpdatedMs)) {
+                activeReusedIds.add(String(r.id).trim().toLowerCase());
+                if (r.bookingReference) activeReusedIds.add(String(r.bookingReference).trim().toLowerCase());
+              }
+            });
+
             const delResIds = new Set();
             data.reservations.forEach((id) => {
               const clean = String(id || '').trim().toLowerCase();
-              if (clean) {
+              if (clean && !activeReusedIds.has(clean)) {
                 delResIds.add(clean);
                 this.deletedReservationIds.add(clean);
                 this.deletedReservationIds.add(String(id));
@@ -1534,6 +1546,7 @@ class PMSStore {
               );
             }
             if (!resOrId || typeof resOrId !== 'object') return false;
+            if (resOrId._pendingSync) return false;
             return [resOrId.id, resOrId.bookingReference, resOrId._firestoreDocId]
               .filter(Boolean)
               .some(
@@ -2768,7 +2781,7 @@ class PMSStore {
   }
 
   async purgeObsoleteRoomsAndTypesFromCloud() {
-    if (!db || !this.isAuthenticated || (isFirebaseAuthEnabled && !getFirebaseAuth()?.currentUser)) return;
+    if (!db || !this.isAuthenticated || !this.isLegacyPrimaryProperty() || (isFirebaseAuthEnabled && !getFirebaseAuth()?.currentUser)) return;
     try {
       console.info('🔥 [Firebase Cloud] Checking and purging obsolete room types and non-canonical rooms...');
       const batch = writeBatch(db);
@@ -3391,40 +3404,12 @@ class PMSStore {
   // --- RESERVATIONS & BOOKING ENGINE ---
 
   async createReservation(bookingData) {
-    let maxNum = 370;
-    const considerNum = (valStr) => {
-      const numMatch = String(valStr || '').match(/\d+/);
-      if (numMatch) {
-        const val = parseInt(numMatch[0], 10);
-        if (val > maxNum && val < 999999) {
-          maxNum = val;
-        }
-      }
-    };
-    (this.reservations || []).forEach(r => {
-      considerNum(r.id);
-      considerNum(r.bookingReference);
-      considerNum(r._firestoreDocId);
-    });
-    Object.keys(this.folios || {}).forEach(fid => considerNum(fid));
-    if (this.deletedReservationIds) {
-      this.deletedReservationIds.forEach(delId => considerNum(delId));
-    }
-
-    let nextNum = Math.max(maxNum + 1, 378);
-    const isIdTakenOrDeleted = (num) => {
+    // Start new reservation & folio series from RES_1 / FOL_1 (1, 2, 3, 4...) without colliding with existing records
+    let nextNum = 1;
+    const isIdTaken = (num) => {
       const cId = `res_${num}`;
       const cRef = `#RES_${num}`;
       const cFol = `fol_${num}`;
-      if (this.deletedReservationIds) {
-        if (
-          this.deletedReservationIds.has(cId) ||
-          this.deletedReservationIds.has(cRef) ||
-          this.deletedReservationIds.has(cRef.toLowerCase())
-        ) {
-          return true;
-        }
-      }
       if ((this.reservations || []).some(r => r.id === cId || r.bookingReference === cRef)) {
         return true;
       }
@@ -3433,13 +3418,43 @@ class PMSStore {
       }
       return false;
     };
-    while (isIdTakenOrDeleted(nextNum)) {
+    while (isIdTaken(nextNum)) {
       nextNum += 1;
     }
 
     const ref = `#RES_${nextNum}`;
     const id = `res_${nextNum}`;
     const folioId = `fol_${nextNum}`;
+
+    // Clear any matching tombstone from memory & Firestore (both 'reservations' and legacy 'deletedReservationIds' fields)
+    if (this.deletedReservationIds) {
+      this.deletedReservationIds.delete(id);
+      this.deletedReservationIds.delete(ref);
+      this.deletedReservationIds.delete(ref.toLowerCase());
+      this.deletedReservationIds.delete(`#res_${nextNum}`);
+    }
+    const tombstoneClearPromise = this.removeCloudDeletion('reservations', [
+      id,
+      ref,
+      ref.toLowerCase(),
+      `#res_${nextNum}`,
+      `RES_${nextNum}`
+    ]);
+
+    // Sequential invoice number starting at <invoicePrefix>1001 (e.g. INV1001, INV1002...)
+    const invPrefix = String(this.property?.invoicePrefix || 'INV').trim() || 'INV';
+    const invRegex = new RegExp(`^${invPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)$`, 'i');
+    let maxInvNum = 1000;
+    const considerInv = (val) => {
+      const m = String(val || '').trim().match(invRegex);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxInvNum && n < 9999999) maxInvNum = n;
+      }
+    };
+    (this.reservations || []).forEach((r) => considerInv(r?.invoiceNumber));
+    Object.values(this.folios || {}).forEach((f) => considerInv(f?.invoiceNumber));
+    const invoiceNumber = `${invPrefix}${maxInvNum + 1}`;
     if (this.deletedReservationIds) {
       this.deletedReservationIds.delete(id);
       this.deletedReservationIds.delete(ref);
@@ -3547,7 +3562,9 @@ class PMSStore {
       bookingDate: bookingData.bookingDate || checkInIso || getTodayIsoDate(),
       bookingTime: bookingData.bookingTime || getCurrentTimeString(),
       bookingDateFormatted: bookingData.bookingDateFormatted || formatBookingDateTime(bookingData.createdAt || new Date()),
-      folioId
+      folioId,
+      invoiceNumber,
+      _pendingSync: true
     };
 
     // Initialize Folio with transactions
@@ -3628,10 +3645,12 @@ class PMSStore {
 
     const newFolio = {
       folioNumber: `FOL_${nextNum}`,
+      invoiceNumber,
       reservationId: id,
       roomNumber,
       status: balanceDue <= 0 ? 'SETTLED' : 'OPEN',
-      transactions
+      transactions,
+      _pendingSync: true
     };
 
     this.folios[folioId] = newFolio;
@@ -3804,16 +3823,36 @@ class PMSStore {
       updatedAt: new Date().toISOString()
     };
 
-    Promise.allSettled([
+    const syncPromise = Promise.allSettled([
+      tombstoneClearPromise,
       this.syncDocToFirestore('reservations', id, newRes),
       this.syncDocToFirestore('folios', folioId, newFolio),
       ...updatedRooms.map((upRm) => this.syncDocToFirestore('rooms', upRm.id, upRm)),
       this.syncDocToFirestore('guests', guestId, guestDoc)
-    ]).then(() => {
-      console.info(`🔥 [Firebase Cloud] Successfully stored Reservation ${ref}, Room ${roomNumber}, Folio ${folioId}, and Guest Profile in Cloud Firestore.`);
+    ]).then((results) => {
+      const resSynced = results[1]?.status === 'fulfilled' && results[1]?.value === true;
+      const folSynced = results[2]?.status === 'fulfilled' && results[2]?.value === true;
+      if (resSynced) {
+        this.reservations = (this.reservations || []).map((r) =>
+          r && r.id === id ? { ...r, _pendingSync: false } : r
+        );
+      }
+      if (folSynced && this.folios && this.folios[folioId]) {
+        this.folios[folioId] = { ...this.folios[folioId], _pendingSync: false };
+      }
+      this.save();
+      if (resSynced) {
+        console.info(`🔥 [Firebase Cloud] Successfully stored Reservation ${ref}, Room ${roomNumber}, Folio ${folioId}, and Guest Profile in Cloud Firestore.`);
+      }
     }).catch((err) => {
       console.warn(`[Firebase Cloud Sync Note]:`, err);
     });
+
+    // Wait for Cloud Firestore write (up to 4s) so an immediate browser refresh still loads the new reservation
+    await Promise.race([
+      syncPromise,
+      new Promise((resolve) => setTimeout(resolve, 4000))
+    ]);
 
     return newRes;
   }

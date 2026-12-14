@@ -153,6 +153,17 @@ export default function PropertySettingsView({
                     required
                   />
                 </div>
+                <div className="form-group">
+                  <label className="form-label">Invoice Prefix (e.g. INV → INV1001)</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={propState.invoicePrefix || 'INV'}
+                    onChange={(e) => setPropState({ ...propState, invoicePrefix: e.target.value.toUpperCase() })}
+                    placeholder="INV"
+                    style={{ fontFamily: 'var(--font-mono)' }}
+                  />
+                </div>
               </div>
 
               <div className="form-group" style={{ marginBottom: '1rem' }}>

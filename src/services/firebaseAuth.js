@@ -1036,6 +1036,7 @@ export async function createSaasTenant({
     checkInTime: '14:00',
     checkOutTime: '11:00',
     currency: 'INR',
+    invoicePrefix: 'INV',
     subscriptionStatus,
     plan,
     expiresAt: defaultExpiry,

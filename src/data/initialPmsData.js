@@ -31,6 +31,7 @@ export const initialProperty = {
   tradeName: 'HOTEL NIVASA',
   sacCode: '996311', // Accommodation SAC
   fnbSacCode: '996331', // F&B SAC
+  invoicePrefix: 'INV',
   terms: [],
   userProfile: {
     name: 'HOTEL NIVASA',

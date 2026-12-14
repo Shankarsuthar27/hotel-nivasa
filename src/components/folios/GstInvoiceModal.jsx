@@ -181,7 +181,13 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
 
   const propertyLegalName = property?.legalName || property?.tradeName || property?.name || 'Hotel';
   const propertyGstin = property?.gstin?.trim().toUpperCase();
-  const invoiceNumber = `INV-${folio?.folioNumber || reservation.bookingReference?.replace('#', '') || reservation.id || '001'}`;
+  const invoicePrefix = (property?.invoicePrefix || 'INV').trim() || 'INV';
+  const existingInvNo = folio?.invoiceNumber || reservation?.invoiceNumber;
+  const rawNumMatch = String(folio?.folioNumber || reservation.bookingReference || reservation.id || '').match(/\d+/);
+  const fallbackInvNo = rawNumMatch
+    ? `${invoicePrefix}${1000 + parseInt(rawNumMatch[0], 10)}`
+    : `${invoicePrefix}1001`;
+  const invoiceNumber = existingInvNo || fallbackInvNo;
   const invoiceDate = property?.businessDate || reservation.checkOutDate || new Date().toISOString().split('T')[0];
   const nights = calculateNights(reservation.checkInDate, reservation.checkOutDate);
 
@@ -217,7 +223,7 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <FileText size={18} color="#2563eb" />
             <h3 style={{ fontSize: '1rem', fontWeight: 700 }}>
-              Tax Invoice Preview — {folio?.folioNumber || invoiceNumber}
+              Tax Invoice Preview — {invoiceNumber}
             </h3>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
