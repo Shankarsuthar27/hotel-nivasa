@@ -5286,19 +5286,25 @@ class PMSStore {
     let totalCredits = 0;
     let totalTax = 0;
 
-    folio.transactions.forEach(t => {
-      if (t.isVoided) return;
-      if (t.direction === 'DEBIT' || Number(t.amount) > 0) {
-        totalDebits += Number(t.amount);
-        totalTax += Number(t.tax || 0);
+    (folio.transactions || []).forEach(t => {
+      if (!t || t.isVoided) return;
+      const isCred =
+        t.direction === 'CREDIT' ||
+        t.direction === 'Credit' ||
+        t.type === 'PAYMENT' ||
+        Number(t.amount) < 0;
+      if (isCred) {
+        totalCredits += Math.abs(Number(t.amount) || 0);
       } else {
-        totalCredits += Math.abs(Number(t.amount));
+        totalDebits += Number(t.amount) || 0;
+        totalTax += Number(t.tax || 0);
       }
     });
 
-    const newTotal = totalDebits + totalTax;
-    const newPaid = totalCredits;
-    const newBalance = Math.max(0, newTotal - newPaid);
+    const newTotal = Math.round((totalDebits + totalTax) * 100) / 100;
+    const newPaid = Math.round(totalCredits * 100) / 100;
+    const newTax = Math.round(totalTax * 100) / 100;
+    const newBalance = Math.max(0, Math.round((newTotal - newPaid) * 100) / 100);
 
     this.reservations = this.reservations.map(r => {
       if (r.id === reservationId) {
@@ -5306,14 +5312,22 @@ class PMSStore {
           ...r,
           totalAmount: newTotal,
           paidAmount: newPaid,
-          taxAmount: totalTax,
-          balanceDue: newBalance
+          taxAmount: newTax,
+          balanceDue: newBalance,
+          updatedAt: new Date().toISOString()
         };
       }
       return r;
     });
 
-    this.folios[res.folioId].status = newBalance <= 0 ? 'SETTLED' : 'OPEN';
+    this.folios[res.folioId] = {
+      ...folio,
+      totalDebits: newTotal,
+      totalCredits: newPaid,
+      totalTax: newTax,
+      balanceDue: newBalance,
+      status: newBalance <= 0 ? 'SETTLED' : 'OPEN'
+    };
   }
 
   addFolioTransaction(reservationId, transaction) {

@@ -839,11 +839,45 @@ export default function EditReservationView({
   const isNoShow = statusNorm === 'no_show';
   const isLocked = isCheckedOut || isCancelled || isNoShow;
 
-  const totalCharges = Number(currentFolio.totalDebits !== undefined ? currentFolio.totalDebits : (currentRes.totalAmount || 0)).toFixed(2);
-  const totalPaid = Number(currentFolio.totalCredits !== undefined ? currentFolio.totalCredits : (currentRes.paidAmount || 0)).toFixed(2);
-  const outstanding = Number(
-    currentFolio.balanceDue !== undefined ? currentFolio.balanceDue : (currentRes.balanceDue !== undefined ? currentRes.balanceDue : 0)
-  ).toFixed(2);
+  const computedFolioSummary = useMemo(() => {
+    if (Array.isArray(folioTransactions) && folioTransactions.length > 0) {
+      let chg = 0;
+      let pd = 0;
+      folioTransactions.forEach((tx) => {
+        if (!tx || tx.isVoided) return;
+        const isCred =
+          tx.type === 'PAYMENT' ||
+          tx.direction === 'CREDIT' ||
+          tx.direction === 'Credit' ||
+          Number(tx.amount) < 0;
+        if (isCred) {
+          pd += Math.abs(Number(tx.amount) || 0);
+        } else {
+          chg += (Number(tx.amount) || 0) + (Number(tx.tax) || 0);
+        }
+      });
+      const out = Math.max(0, chg - pd);
+      return {
+        charges: chg.toFixed(2),
+        paid: pd.toFixed(2),
+        outstanding: out.toFixed(2)
+      };
+    }
+    const chg = Number(currentFolio.totalDebits !== undefined ? currentFolio.totalDebits : (currentRes.totalAmount || 0));
+    const pd = Number(currentFolio.totalCredits !== undefined ? currentFolio.totalCredits : (currentRes.paidAmount || 0));
+    const out = Number(
+      currentFolio.balanceDue !== undefined ? currentFolio.balanceDue : (currentRes.balanceDue !== undefined ? currentRes.balanceDue : Math.max(0, chg - pd))
+    );
+    return {
+      charges: chg.toFixed(2),
+      paid: pd.toFixed(2),
+      outstanding: out.toFixed(2)
+    };
+  }, [folioTransactions, currentFolio.totalDebits, currentFolio.totalCredits, currentFolio.balanceDue, currentRes.totalAmount, currentRes.paidAmount, currentRes.balanceDue]);
+
+  const totalCharges = computedFolioSummary.charges;
+  const totalPaid = computedFolioSummary.paid;
+  const outstanding = computedFolioSummary.outstanding;
 
   // Format date helper: "24/10/2026"
   const formatSlashedDate = (dateStr) => {
