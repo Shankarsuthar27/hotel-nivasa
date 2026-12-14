@@ -357,7 +357,9 @@ class PMSStore {
           });
         }
         this.mealPlans = loadedPlans;
-        this.reservations = (parsed.reservations || initialReservations).filter(r => {
+        const hasSavedReservations = Array.isArray(parsed.reservations);
+        const seedReservations = !hasSavedReservations && this.isLegacyPrimaryProperty() ? initialReservations : [];
+        this.reservations = (hasSavedReservations ? parsed.reservations : seedReservations).filter(r => {
           if (!r || !r.id) return false;
           if (r.id === 'res_unassigned_1') return false;
           if (this.deletedReservationIds && this.deletedReservationIds.has(r.id)) return false;
@@ -367,37 +369,18 @@ class PMSStore {
         });
 
         const canonicalOrder = ['res_11', 'res_10', 'res_12', 'res_7', 'res_6', 'res_5', 'res_4', 'res_3', 'res_2', 'res_1'];
-        canonicalOrder.forEach(id => {
-          if (this.deletedReservationIds && this.deletedReservationIds.has(id)) return;
-          const initRes = initialReservations.find(r => r.id === id);
-          if (initRes) {
-            const existingIdx = this.reservations.findIndex(r => r.id === id);
-            if (existingIdx === -1) {
-              this.reservations.push(initRes);
-            } else {
-              const cur = this.reservations[existingIdx];
-              this.reservations[existingIdx] = {
-                ...initRes,
-                ...cur,
-                roomId: cur.roomId || initRes.roomId,
-                roomNumber: cur.roomNumber || initRes.roomNumber,
-                roomTypeId: cur.roomTypeId || initRes.roomTypeId,
-                roomTypeName: cur.roomTypeName || initRes.roomTypeName,
-                primaryGuest: {
-                  ...(initRes.primaryGuest || {}),
-                  ...(cur.primaryGuest || {})
-                },
-                checkInDate: cur.checkInDate || initRes.checkInDate,
-                checkOutDate: cur.checkOutDate || initRes.checkOutDate,
-                nights: cur.nights !== undefined ? cur.nights : initRes.nights,
-                status: cur.status || initRes.status,
-                totalAmount: cur.totalAmount !== undefined ? cur.totalAmount : initRes.totalAmount,
-                paidAmount: cur.paidAmount !== undefined ? cur.paidAmount : initRes.paidAmount,
-                balanceDue: cur.balanceDue !== undefined ? cur.balanceDue : initRes.balanceDue
-              };
+        if (!hasSavedReservations && this.isLegacyPrimaryProperty()) {
+          canonicalOrder.forEach(id => {
+            if (this.deletedReservationIds && this.deletedReservationIds.has(id)) return;
+            const initRes = initialReservations.find(r => r.id === id);
+            if (initRes) {
+              const existingIdx = this.reservations.findIndex(r => r.id === id);
+              if (existingIdx === -1) {
+                this.reservations.push(initRes);
+              }
             }
-          }
-        });
+          });
+        }
 
         // Ensure newly created user reservations are always placed at the top
         this.reservations.sort((a, b) => {
@@ -1568,6 +1551,10 @@ class PMSStore {
             if (r && r.id && !isDeleted(r)) {
               const existing = resMap.get(r.id);
               if (existing) {
+                if (existing._pendingSync) {
+                  resMap.set(r.id, existing);
+                  return;
+                }
                 const normLocal = String(existing.status || '').toLowerCase().replace(/[\s-]/g, '_');
                 const normCloud = String(r.status || '').toLowerCase().replace(/[\s-]/g, '_');
 
@@ -2643,7 +2630,7 @@ class PMSStore {
     }
   }
 
-  async syncDocToFirestore(collectionName, docId, data) {
+  async syncDocToFirestore(collectionName, docId, data, options = { merge: true }) {
     if (!data || !db) return;
     try {
       const payload = this.cleanDataForFirestore({
@@ -2748,15 +2735,16 @@ class PMSStore {
         }
       }
 
+      const useMerge = options?.merge !== false;
       // 1. Nested under property subcollection (Primary PMS Cloud Store)
       const nestedRef = doc(db, 'properties', this.propertyId, collectionName, String(docId));
-      await setDoc(nestedRef, payload, { merge: true });
+      await setDoc(nestedRef, payload, { merge: useMerge });
 
       // 2. Only keep root collection mirror updated for the legacy primary property
       if (this.isLegacyPrimaryProperty() && ['rooms', 'roomTypes', 'reservations', 'nightAudits'].includes(collectionName)) {
         try {
           const rootRef = doc(db, collectionName, String(docId));
-          await setDoc(rootRef, payload, { merge: true });
+          await setDoc(rootRef, payload, { merge: useMerge });
         } catch (_) {}
       }
 
@@ -3414,20 +3402,20 @@ class PMSStore {
     const id = `res_${nextNum}`;
     const folioId = `fol_${nextNum}`;
 
-    // Clear any matching tombstone from memory & Firestore (both 'reservations' and legacy 'deletedReservationIds' fields)
+    // Clear any matching tombstone from memory immediately; cloud tombstone restoration runs after the new doc is written
     if (this.deletedReservationIds) {
       this.deletedReservationIds.delete(id);
       this.deletedReservationIds.delete(ref);
       this.deletedReservationIds.delete(ref.toLowerCase());
       this.deletedReservationIds.delete(`#res_${nextNum}`);
     }
-    const tombstoneClearPromise = this.recordCloudRestoration('reservations', [
+    const restorationIds = [
       id,
       ref,
       ref.toLowerCase(),
       `#res_${nextNum}`,
       `RES_${nextNum}`
-    ]);
+    ];
 
     // Sequential invoice number starting at <invoicePrefix>1001 (e.g. INV1001, INV1002...)
     const invPrefix = String(this.property?.invoicePrefix || 'INV').trim() || 'INV';
@@ -3812,15 +3800,15 @@ class PMSStore {
     };
 
     const syncPromise = Promise.allSettled([
-      tombstoneClearPromise,
-      this.syncDocToFirestore('reservations', id, newRes),
-      this.syncDocToFirestore('folios', folioId, newFolio),
+      this.syncDocToFirestore('reservations', id, newRes, { merge: false }),
+      this.syncDocToFirestore('folios', folioId, newFolio, { merge: false }),
       ...updatedRooms.map((upRm) => this.syncDocToFirestore('rooms', upRm.id, upRm)),
       this.syncDocToFirestore('guests', guestId, guestDoc)
-    ]).then((results) => {
-      const resSynced = results[1]?.status === 'fulfilled' && results[1]?.value === true;
-      const folSynced = results[2]?.status === 'fulfilled' && results[2]?.value === true;
+    ]).then(async (results) => {
+      const resSynced = results[0]?.status === 'fulfilled' && results[0]?.value === true;
+      const folSynced = results[1]?.status === 'fulfilled' && results[1]?.value === true;
       if (resSynced) {
+        await this.recordCloudRestoration('reservations', restorationIds);
         this.reservations = (this.reservations || []).map((r) =>
           r && r.id === id ? { ...r, _pendingSync: false } : r
         );
