@@ -1530,8 +1530,6 @@ class PMSStore {
           });
           const validCloudRes = cloudRes.filter((r) => {
             if (r.id === 'res_unassigned_1') return false;
-            if (r.id === 'res_14' || r.bookingReference === '#RES_14') return false;
-            if (r.id === 'res_40' || r.bookingReference === '#RES_40') return false;
             return true;
           });
 
@@ -1655,8 +1653,6 @@ class PMSStore {
                   return null;
                 }
                 if (data.id === 'res_unassigned_1' || d.id === 'res_unassigned_1') return null;
-                if (data.id === 'res_14' || d.id === 'res_14' || data.bookingReference === '#RES_14') return null;
-                if (data.id === 'res_40' || d.id === 'res_40' || data.bookingReference === '#RES_40') return null;
                 return {
                   ...data,
                   id: data.id && !String(data.id).startsWith('at_') ? data.id : d.id,
@@ -1691,15 +1687,7 @@ class PMSStore {
 
             // Property-scoped docs take precedence; skip root duplicates with same guest+dates+room
             (this.reservations || []).forEach((r) => {
-              if (
-                r &&
-                r.id &&
-                !isDeleted(r) &&
-                r.id !== 'res_14' &&
-                r.bookingReference !== '#RES_14' &&
-                r.id !== 'res_40' &&
-                r.bookingReference !== '#RES_40'
-              ) {
+              if (r && r.id && !isDeleted(r)) {
                 resMap.set(r.id, r);
                 const sig = makeSig(r);
                 if (sig) existingSigs.add(sig);

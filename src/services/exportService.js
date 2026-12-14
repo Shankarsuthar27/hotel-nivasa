@@ -1022,6 +1022,19 @@ export function exportFolioListExcel(
     let sumTax = 0;
     let sumCredit = 0;
     let sumBalance = 0;
+    let sumCash = 0;
+    let sumUpi = 0;
+    let sumCard = 0;
+    let sumOther = 0;
+
+    const classifyPaymentMethod = (methodStr) => {
+      const m = String(methodStr || '').trim().toLowerCase();
+      if (!m) return 'other';
+      if (m.includes('cash')) return 'cash';
+      if (m.includes('upi') || m.includes('gpay') || m.includes('phonepe') || m.includes('paytm')) return 'upi';
+      if (m.includes('card') || m.includes('credit') || m.includes('debit') || m.includes('pos') || m.includes('visa') || m.includes('master')) return 'card';
+      return 'other';
+    };
 
     targetReservations.forEach((r, idx) => {
       const f = actualFolios[r.folioId] || {};
@@ -1080,10 +1093,39 @@ export function exportFolioListExcel(
           : (r.balanceDue !== undefined ? r.balanceDue : Math.max(0, (charges + tax) - credit))
       );
 
+      let cashPaid = 0;
+      let upiPaid = 0;
+      let cardPaid = 0;
+      let otherPaid = 0;
+      if (creditTxs.length > 0) {
+        creditTxs.forEach((tx) => {
+          const amt = Math.abs(Number(tx.amount) || 0);
+          const bucket = classifyPaymentMethod(tx.paymentMethod || tx.method || tx.reference);
+          if (bucket === 'cash') cashPaid += amt;
+          else if (bucket === 'upi') upiPaid += amt;
+          else if (bucket === 'card') cardPaid += amt;
+          else otherPaid += amt;
+        });
+      } else if (credit > 0) {
+        const bucket = classifyPaymentMethod(paymentMethod);
+        if (bucket === 'cash') cashPaid = credit;
+        else if (bucket === 'upi') upiPaid = credit;
+        else if (bucket === 'card') cardPaid = credit;
+        else otherPaid = credit;
+      }
+      cashPaid = r2(cashPaid);
+      upiPaid = r2(upiPaid);
+      cardPaid = r2(cardPaid);
+      otherPaid = r2(otherPaid);
+
       sumCharges = r2(sumCharges + charges);
       sumTax = r2(sumTax + tax);
       sumCredit = r2(sumCredit + credit);
       sumBalance = r2(sumBalance + balance);
+      sumCash = r2(sumCash + cashPaid);
+      sumUpi = r2(sumUpi + upiPaid);
+      sumCard = r2(sumCard + cardPaid);
+      sumOther = r2(sumOther + otherPaid);
 
       folioRecords.push({
         folioNo,
@@ -1096,7 +1138,11 @@ export function exportFolioListExcel(
         charges,
         tax,
         credit,
-        balance
+        balance,
+        cashPaid,
+        upiPaid,
+        cardPaid,
+        otherPaid
       });
     });
 
@@ -1127,7 +1173,7 @@ export function exportFolioListExcel(
     let dataRowsXml = '';
     folioRecords.forEach((f, idx) => {
       const rowNum = 7 + idx;
-      dataRowsXml += `<row r="${rowNum}" spans="1:11" x14ac:dyDescent="0.25">` +
+      dataRowsXml += `<row r="${rowNum}" spans="1:15" x14ac:dyDescent="0.25">` +
         `<c r="A${rowNum}" s="7" t="inlineStr"><is><t>${escapeXml(f.folioNo)}</t></is></c>` +
         `<c r="B${rowNum}" s="7" t="inlineStr"><is><t>${escapeXml(f.resNo)}</t></is></c>` +
         `<c r="C${rowNum}" s="7" t="inlineStr"><is><t>${escapeXml(f.date)}</t></is></c>` +
@@ -1139,6 +1185,10 @@ export function exportFolioListExcel(
         `<c r="I${rowNum}" s="9"><v>${f.tax}</v></c>` +
         `<c r="J${rowNum}" s="9"><v>${f.credit}</v></c>` +
         `<c r="K${rowNum}" s="9"><v>${f.balance}</v></c>` +
+        `<c r="L${rowNum}" s="9"><v>${f.cashPaid}</v></c>` +
+        `<c r="M${rowNum}" s="9"><v>${f.upiPaid}</v></c>` +
+        `<c r="N${rowNum}" s="9"><v>${f.cardPaid}</v></c>` +
+        `<c r="O${rowNum}" s="9"><v>${f.otherPaid}</v></c>` +
         `</row>`;
     });
 
@@ -1147,27 +1197,56 @@ export function exportFolioListExcel(
     const lastDataRow = Math.max(7, totalRow - 1);
     const hasData = folioRecords.length > 0;
 
-    const totalRowXml = `<row r="${totalRow}" spans="1:11" x14ac:dyDescent="0.25">` +
+    const totalRowXml = `<row r="${totalRow}" spans="1:15" x14ac:dyDescent="0.25">` +
       `<c r="A${totalRow}" s="10" t="inlineStr"><is><t>Total</t></is></c>` +
       `<c r="B${totalRow}" s="10"/><c r="C${totalRow}" s="10"/><c r="D${totalRow}" s="10"/><c r="E${totalRow}" s="10"/><c r="F${totalRow}" s="10"/><c r="G${totalRow}" s="10"/>` +
       (hasData
         ? `<c r="H${totalRow}" s="11"><f>SUM(H7:H${lastDataRow})</f><v>${sumCharges}</v></c>` +
           `<c r="I${totalRow}" s="11"><f>SUM(I7:I${lastDataRow})</f><v>${sumTax}</v></c>` +
           `<c r="J${totalRow}" s="11"><f>SUM(J7:J${lastDataRow})</f><v>${sumCredit}</v></c>` +
-          `<c r="K${totalRow}" s="11"><f>SUM(K7:K${lastDataRow})</f><v>${sumBalance}</v></c>`
+          `<c r="K${totalRow}" s="11"><f>SUM(K7:K${lastDataRow})</f><v>${sumBalance}</v></c>` +
+          `<c r="L${totalRow}" s="11"><f>SUM(L7:L${lastDataRow})</f><v>${sumCash}</v></c>` +
+          `<c r="M${totalRow}" s="11"><f>SUM(M7:M${lastDataRow})</f><v>${sumUpi}</v></c>` +
+          `<c r="N${totalRow}" s="11"><f>SUM(N7:N${lastDataRow})</f><v>${sumCard}</v></c>` +
+          `<c r="O${totalRow}" s="11"><f>SUM(O7:O${lastDataRow})</f><v>${sumOther}</v></c>`
         : `<c r="H${totalRow}" s="11"><v>0</v></c>` +
           `<c r="I${totalRow}" s="11"><v>0</v></c>` +
           `<c r="J${totalRow}" s="11"><v>0</v></c>` +
-          `<c r="K${totalRow}" s="11"><v>0</v></c>`) +
+          `<c r="K${totalRow}" s="11"><v>0</v></c>` +
+          `<c r="L${totalRow}" s="11"><v>0</v></c>` +
+          `<c r="M${totalRow}" s="11"><v>0</v></c>` +
+          `<c r="N${totalRow}" s="11"><v>0</v></c>` +
+          `<c r="O${totalRow}" s="11"><v>0</v></c>`) +
       `</row>`;
 
-    // Replace everything after row 6 with data rows and total row
-    const row6End = sheetXml.indexOf('</row>', sheetXml.indexOf('<row r="6"')) + 6;
+    // Update Header Row 6 with Cash (INR), UPI (INR), Card (INR), Bank / Other (INR)
+    const row6Start = sheetXml.indexOf('<row r="6"');
+    const row6End = sheetXml.indexOf('</row>', row6Start) + 6;
+    const row6Xml = sheetXml.substring(row6Start, row6End);
+    const k6StyleMatch = row6Xml.match(/<c r="K6" s="([^"]+)"/);
+    const hdrStyle = k6StyleMatch ? k6StyleMatch[1] : '6';
+    const updatedRow6Xml = row6Xml
+      .replace(/spans="1:11"/, 'spans="1:15"')
+      .replace(
+        '</row>',
+        `<c r="L6" s="${hdrStyle}" t="inlineStr"><is><t>Cash (INR)</t></is></c>` +
+        `<c r="M6" s="${hdrStyle}" t="inlineStr"><is><t>UPI (INR)</t></is></c>` +
+        `<c r="N6" s="${hdrStyle}" t="inlineStr"><is><t>Card (INR)</t></is></c>` +
+        `<c r="O6" s="${hdrStyle}" t="inlineStr"><is><t>Bank / Other (INR)</t></is></c></row>`
+      );
+
+    // Replace Row 6 + everything after Row 6 with updated Row 6, data rows, and total row
     const sheetDataEnd = sheetXml.indexOf('</sheetData>');
-    sheetXml = sheetXml.substring(0, row6End) + dataRowsXml + totalRowXml + sheetXml.substring(sheetDataEnd);
+    sheetXml = sheetXml.substring(0, row6Start) + updatedRow6Xml + dataRowsXml + totalRowXml + sheetXml.substring(sheetDataEnd);
+
+    // Add column widths for L (12), M (13), N (14), O (15) if <cols> exists
+    sheetXml = sheetXml.replace(
+      '</cols>',
+      '<col min="12" max="12" width="16" customWidth="1"/><col min="13" max="13" width="16" customWidth="1"/><col min="14" max="14" width="16" customWidth="1"/><col min="15" max="15" width="18" customWidth="1"/></cols>'
+    );
 
     // Update dimension ref
-    sheetXml = sheetXml.replace(/dimension ref="A1:K[0-9]+"/, `dimension ref="A1:K${totalRow}"`);
+    sheetXml = sheetXml.replace(/dimension ref="A1:K[0-9]+"/, `dimension ref="A1:O${totalRow}"`);
 
     sheetEntry.content = encoder.encode(sheetXml);
     sheetEntry.size = sheetEntry.content.length;
@@ -1805,11 +1884,53 @@ export function generateFolioListExport(
     else if (rawStatus === 'hold') status = 'Hold';
     else status = formatGuestStatus(r.status);
 
-    const paymentMethod = f.payments?.[0]?.method || r.paymentMethod || '';
+    const txList = Array.isArray(f.transactions) ? f.transactions.filter((tx) => tx && !tx.isVoided) : [];
+    const creditTxs = txList.filter(
+      (tx) => tx.type === 'PAYMENT' || tx.direction === 'CREDIT' || tx.direction === 'Credit' || Number(tx.amount) < 0
+    );
+    const txMethods = Array.from(
+      new Set(
+        creditTxs
+          .map((tx) => tx.paymentMethod || tx.method || (tx.reference && tx.reference !== '-' ? tx.reference : ''))
+          .map((m) => String(m || '').trim())
+          .filter(Boolean)
+      )
+    );
+    const paymentMethod = txMethods.join(', ') || f.payments?.[0]?.method || r.paymentMethod || '';
     const charges = Number(r.totalRoomCharges !== undefined ? r.totalRoomCharges : (r.totalAmount || 0) - (r.taxAmount || 0));
     const tax = Number(r.taxAmount || 0);
-    const credit = Number(r.paidAmount || 0);
+    const credit = creditTxs.length > 0
+      ? Math.round(creditTxs.reduce((s, tx) => s + Math.abs(Number(tx.amount) || 0), 0) * 100) / 100
+      : Number(r.paidAmount || 0);
     const balance = Number(r.balanceDue !== undefined ? r.balanceDue : Math.max(0, (charges + tax) - credit));
+
+    let cashPaid = 0;
+    let upiPaid = 0;
+    let cardPaid = 0;
+    let otherPaid = 0;
+    const classify = (mStr) => {
+      const m = String(mStr || '').trim().toLowerCase();
+      if (m.includes('cash')) return 'cash';
+      if (m.includes('upi') || m.includes('gpay') || m.includes('phonepe') || m.includes('paytm')) return 'upi';
+      if (m.includes('card') || m.includes('credit') || m.includes('debit') || m.includes('pos') || m.includes('visa') || m.includes('master')) return 'card';
+      return 'other';
+    };
+    if (creditTxs.length > 0) {
+      creditTxs.forEach((tx) => {
+        const amt = Math.abs(Number(tx.amount) || 0);
+        const b = classify(tx.paymentMethod || tx.method || tx.reference);
+        if (b === 'cash') cashPaid += amt;
+        else if (b === 'upi') upiPaid += amt;
+        else if (b === 'card') cardPaid += amt;
+        else otherPaid += amt;
+      });
+    } else if (credit > 0) {
+      const b = classify(paymentMethod);
+      if (b === 'cash') cashPaid = credit;
+      else if (b === 'upi') upiPaid = credit;
+      else if (b === 'card') cardPaid = credit;
+      else otherPaid = credit;
+    }
 
     rows.push({
       'Folio No': folioNo,
@@ -1822,7 +1943,11 @@ export function generateFolioListExport(
       'Charges (INR)': charges,
       'Total Tax (INR)': tax,
       'Credit (INR)': credit,
-      'Balance (INR)': balance
+      'Balance (INR)': balance,
+      'Cash (INR)': Math.round(cashPaid * 100) / 100,
+      'UPI (INR)': Math.round(upiPaid * 100) / 100,
+      'Card (INR)': Math.round(cardPaid * 100) / 100,
+      'Bank / Other (INR)': Math.round(otherPaid * 100) / 100
     });
   });
   return rows;
