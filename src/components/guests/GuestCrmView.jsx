@@ -156,24 +156,12 @@ export default function GuestCrmView({
       });
     };
 
-    // 1. Process base registered profiles matching initialGuests
+    // 1. Process base registered profiles matching initialGuests (strictly by guest email/phone/name, never by reused reservationIds)
     const baseGuests = pmsStore.isLegacyPrimaryProperty() ? (initialGuests || []) : [];
     const registered = baseGuests.map((base) => {
       let stays = [];
 
-      // Find matching reservations specified in reservationIds
-      if (Array.isArray(base.reservationIds) && base.reservationIds.length > 0) {
-        base.reservationIds.forEach((targetId) => {
-          const found = reservations.find(
-            (r) => r.id === targetId || r.bookingReference === targetId || r.bookingReference === `#${targetId}`
-          );
-          if (found) {
-            stays.push(mapReservationToStay(found));
-          }
-        });
-      }
-
-      // Also attach any other live reservation matching this guest's valid email, valid phone, or exact name (when no email/phone)
+      // Attach any live reservation matching this guest's valid email, valid phone, or exact name (when no email/phone)
       reservations.forEach((r) => {
         if (stays.some((s) => s.id === r.id)) return;
 
