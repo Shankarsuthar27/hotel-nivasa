@@ -4510,6 +4510,110 @@ class PMSStore {
     return true;
   }
 
+  undoCheckInReservation(resId) {
+    if (!resId) return { success: false, message: 'Reservation ID required' };
+    const cleanId = typeof resId === 'object' ? (resId?.id || resId?.bookingReference) : resId;
+    const cleanStr = String(cleanId || '').trim();
+    const cleanNum = cleanStr.replace(/[^0-9]/g, '');
+
+    const res = this.reservations.find(r => {
+      if (!r) return false;
+      if (r.id === cleanStr || r.bookingReference === cleanStr) return true;
+      if (String(r.id).toLowerCase() === cleanStr.toLowerCase()) return true;
+      if (String(r.bookingReference).toLowerCase() === cleanStr.toLowerCase()) return true;
+      if (cleanNum && (r.id === `res_${cleanNum}` || r.bookingReference === `#RES_${cleanNum}`)) return true;
+      return false;
+    });
+
+    if (!res) return { success: false, message: 'Reservation not found' };
+    const normStatus = String(res.status || '').toLowerCase().replace(/[\s-]+/g, '_');
+    if (normStatus !== 'in_house' && normStatus !== 'checked_in') {
+      return { success: false, message: 'Only In-House reservations can undo check-in' };
+    }
+
+    const targetId = res.id;
+    const targetRef = res.bookingReference || `#${targetId}`;
+    const guestName = res.primaryGuest?.name || res.guestName || 'Guest';
+    const nowIso = new Date().toISOString();
+
+    this.reservations = this.reservations.map(r => {
+      if (r.id !== targetId) return r;
+      const updatedAllocated = Array.isArray(r.allocatedRooms)
+        ? r.allocatedRooms.map(ar => ({ ...ar, status: 'confirmed' }))
+        : r.allocatedRooms;
+      return {
+        ...r,
+        status: 'confirmed',
+        checkedInAt: null,
+        actualCheckInTime: null,
+        allocatedRooms: updatedAllocated,
+        updatedAt: nowIso
+      };
+    });
+
+    const roomsToRelease = new Set();
+    if (res.roomId && res.roomId !== 'unassigned') roomsToRelease.add(res.roomId);
+    if (res.roomNumber && res.roomNumber !== 'Unassigned') roomsToRelease.add(res.roomNumber);
+    if (Array.isArray(res.allocatedRooms)) {
+      res.allocatedRooms.forEach(ar => {
+        if (ar?.roomId) roomsToRelease.add(ar.roomId);
+        if (ar?.roomNumber) roomsToRelease.add(ar.roomNumber);
+      });
+    }
+    if (Array.isArray(res.configuredRooms)) {
+      res.configuredRooms.forEach(cr => {
+        if (cr?.roomId) roomsToRelease.add(cr.roomId);
+        if (cr?.roomNumber) roomsToRelease.add(cr.roomNumber);
+      });
+    }
+
+    if (roomsToRelease.size > 0) {
+      const updatedRooms = [];
+      this.rooms = this.rooms.map(rm => {
+        if (roomsToRelease.has(rm.id) || roomsToRelease.has(rm.roomNumber)) {
+          const upRm = {
+            ...rm,
+            operational: 'allocated',
+            currentReservationId: targetId,
+            currentGuestName: guestName,
+            updatedAt: nowIso
+          };
+          updatedRooms.push(upRm);
+          return upRm;
+        }
+        return rm;
+      });
+      updatedRooms.forEach((updatedRoom) => {
+        this.syncDocToFirestore('rooms', updatedRoom.id, updatedRoom);
+      });
+    }
+
+    this.logAudit(
+      'UNDO_CHECK_IN',
+      'RESERVATION',
+      targetRef,
+      `Reverted check-in for ${guestName} (${targetRef}) back to Confirmed.`,
+      'HOTEL NIVASA',
+      {
+        actionType: 'UNDO_CHECK_IN',
+        reservationId: targetId,
+        bookingReference: targetRef,
+        oldStatus: 'CHECKED_IN',
+        newStatus: 'CONFIRMED',
+        roomNumber: res.roomNumber || '',
+        affectedDates: [res.checkInDate || getTodayIsoDate()]
+      }
+    );
+
+    this.save();
+    const updatedRes = this.getReservation(targetId) || this.getReservation(targetRef);
+    if (updatedRes) {
+      this.syncDocToFirestore('reservations', updatedRes.id || targetId, updatedRes);
+    }
+    this.notify();
+    return { success: true };
+  }
+
   checkOutReservation(resId, options = {}) {
     if (!resId) return { success: false, message: 'Reservation ID required' };
     const cleanId = typeof resId === 'object' ? (resId?.id || resId?.bookingReference) : resId;

@@ -39,6 +39,7 @@ export default function ReservationsListView({
   onSelectReservation,
   onEditReservation,
   onCheckIn,
+  onUndoCheckIn,
   onCheckOut,
   onRoomMove,
   onOpenVoucher,
@@ -497,6 +498,20 @@ export default function ReservationsListView({
                               >
                                 <span className="material-symbols-outlined">logout</span>
                                 <span>Check-out</span>
+                              </button>
+                              <button
+                                className="radix-menu-item"
+                                role="menuitem"
+                                style={{ color: '#d97706' }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenMenuId(null);
+                                  setShowPrintSubmenu(false);
+                                  if (onUndoCheckIn) onUndoCheckIn(res);
+                                }}
+                              >
+                                <span className="material-symbols-outlined">history</span>
+                                <span>Undo Check-in</span>
                               </button>
                             </>
                           ) : isCheckedOut ? (

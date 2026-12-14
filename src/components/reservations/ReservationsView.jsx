@@ -69,6 +69,7 @@ export default function ReservationsView({
   initialStatusFilter = 'all',
   onAssignRoom,
   onCheckIn,
+  onUndoCheckIn,
   onCheckOut,
   onSelectReservation,
   onEditReservation,
@@ -123,6 +124,7 @@ export default function ReservationsView({
   const [groupListReservation, setGroupListReservation] = useState(null);
   const [cancellingRes, setCancellingRes] = useState(null);
   const [deletingRes, setDeletingRes] = useState(null);
+  const [undoCheckInRes, setUndoCheckInRes] = useState(null);
   const [amendStayReservation, setAmendStayReservation] = useState(null);
 
   // Filters (persist selected status filter across view switches & reloads)
@@ -588,6 +590,10 @@ export default function ReservationsView({
                 const target = typeof r === 'object' ? r : (reservations.find((x) => x.id === r) || res);
                 setCheckOutModalRes(target);
               }}
+              onUndoCheckIn={(r) => {
+                const target = typeof r === 'object' ? r : (reservations.find((x) => x.id === r) || res);
+                setUndoCheckInRes(target);
+              }}
               onRoomMove={onOpenRoomMove}
               onCancel={(r) => {
                 const target = typeof r === 'object' ? r : (reservations.find((x) => x.id === r) || { id: r });
@@ -626,6 +632,10 @@ export default function ReservationsView({
           onCheckOut={(r) => {
             const target = typeof r === 'object' ? r : (reservations.find((x) => x.id === r) || r);
             setCheckOutModalRes(target);
+          }}
+          onUndoCheckIn={(r) => {
+            const target = typeof r === 'object' ? r : (reservations.find((x) => x.id === r) || r);
+            setUndoCheckInRes(target);
           }}
           onRoomMove={onOpenRoomMove}
           onCancelReservation={(r) => {
@@ -852,6 +862,90 @@ export default function ReservationsView({
                 }}
               >
                 Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Undo Check-in Confirmation Modal */}
+      {undoCheckInRes && (
+        <div
+          className="modal-overlay"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '1rem'
+          }}
+          onClick={() => setUndoCheckInRes(null)}
+        >
+          <div
+            style={{
+              backgroundColor: '#ffffff',
+              borderRadius: '12px',
+              width: '100%',
+              maxWidth: '420px',
+              padding: '1.5rem',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15)'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
+              <h3 style={{ fontSize: '1.05rem', fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                Undo Check-in?
+              </h3>
+              <button
+                type="button"
+                onClick={() => setUndoCheckInRes(null)}
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '4px' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p style={{ fontSize: '0.875rem', color: '#475569', lineHeight: 1.5, margin: '0 0 1.25rem' }}>
+              Revert reservation{' '}
+              <strong style={{ color: '#0f172a' }}>
+                {undoCheckInRes.bookingReference || (undoCheckInRes.id ? `#${undoCheckInRes.id.toUpperCase()}` : '')}
+              </strong>
+              {undoCheckInRes.primaryGuest?.name || undoCheckInRes.guestName
+                ? ` (${undoCheckInRes.primaryGuest?.name || undoCheckInRes.guestName})`
+                : ''}{' '}
+              from <strong style={{ color: '#0f172a' }}>In-House</strong> back to{' '}
+              <strong style={{ color: '#2563eb' }}>Confirmed</strong>?
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setUndoCheckInRes(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                style={{
+                  backgroundColor: '#d97706',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '0.5rem 1rem',
+                  fontSize: '0.85rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+                onClick={() => {
+                  if (undoCheckInRes && onUndoCheckIn) {
+                    onUndoCheckIn(undoCheckInRes.id || undoCheckInRes);
+                  }
+                  setUndoCheckInRes(null);
+                }}
+              >
+                Undo Check-in
               </button>
             </div>
           </div>

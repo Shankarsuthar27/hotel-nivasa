@@ -847,6 +847,14 @@ export default function App() {
                 pmsStore.checkInReservation(resId, roomId);
                 showToast('Success: Check-in successful');
               }}
+              onUndoCheckIn={(resId) => {
+                const res = pmsStore.undoCheckInReservation(resId);
+                if (res?.success) {
+                  showToast('↩️ Check-in reverted. Reservation is now Confirmed.');
+                } else {
+                  showToast(`❌ ${res?.message || 'Could not undo check-in'}`);
+                }
+              }}
               onCheckOut={(resId, checkOutOptions) => {
                 const res = pmsStore.checkOutReservation(resId, checkOutOptions);
                 if (res.success) {

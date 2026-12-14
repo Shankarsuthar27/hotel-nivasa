@@ -17,7 +17,8 @@ import {
   Ban,
   Trash2,
   Eye,
-  ChevronRight
+  ChevronRight,
+  RotateCcw
 } from 'lucide-react';
 import { formatBookingDateTime } from '../../services/dateUtils';
 import './reservation-card.css';
@@ -35,6 +36,7 @@ export default function ReservationCard({
   onToggleMenu,
   menuRef,
   onCheckIn,
+  onUndoCheckIn,
   onCheckOut,
   onRoomMove,
   onCancel,
@@ -299,6 +301,19 @@ export default function ReservationCard({
                     >
                       <LogOut size={16} className="shrink-0" />
                       <span>Check-out</span>
+                    </button>
+                    <button
+                      className="radix-menu-item"
+                      role="menuitem"
+                      style={{ color: '#d97706' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onUndoCheckIn) onUndoCheckIn(reservation);
+                        if (onToggleMenu) onToggleMenu(e);
+                      }}
+                    >
+                      <RotateCcw size={16} className="shrink-0" />
+                      <span>Undo Check-in</span>
                     </button>
                   </>
                 ) : isCheckedOut ? (
