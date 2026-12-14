@@ -1768,6 +1768,7 @@ export default function EditReservationView({
       alert('This reservation is checked out. Customer, booking, and payment details cannot be changed.');
       return;
     }
+    const fullGuestName = `${guestForm.title || ''} ${guestForm.firstName || ''} ${guestForm.lastName || ''}`.trim();
     const updatedPayload = {
       ...currentRes,
       checkInTime,
@@ -1779,10 +1780,15 @@ export default function EditReservationView({
       bookingSource: (bookingForm.bookingSource || 'walk-in').toLowerCase(),
       specialRequests: bookingForm.specialRequests || '',
       notes: bookingForm.specialRequests || '',
+      guestName: fullGuestName || currentRes.guestName || '',
+      guestPhone: guestForm.mobile || currentRes.guestPhone || '',
+      guestEmail: guestForm.email || currentRes.guestEmail || '',
       primaryGuest: {
         ...currentRes.primaryGuest,
         ...guestForm,
-        name: `${guestForm.title} ${guestForm.firstName} ${guestForm.lastName}`.trim(),
+        phone: guestForm.mobile || '',
+        mobile: guestForm.mobile || '',
+        name: fullGuestName,
         gstin: bookingForm.guestGstin || currentRes.primaryGuest?.gstin || ''
       },
       additionalGuests,

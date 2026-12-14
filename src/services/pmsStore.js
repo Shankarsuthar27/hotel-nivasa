@@ -2790,6 +2790,20 @@ class PMSStore {
           payload.roomTypeName = matchedRt.name;
           payload.roomType = matchedRt.name;
         }
+        if (
+          typeof payload.primaryGuest?.idDocumentUrl === 'string' &&
+          payload.primaryGuest.idDocumentUrl.startsWith('data:') &&
+          payload.primaryGuest.idDocumentUrl.length > 450000
+        ) {
+          payload.primaryGuest = { ...payload.primaryGuest, idDocumentUrl: '' };
+        }
+        if (Array.isArray(payload.additionalGuests)) {
+          payload.additionalGuests = payload.additionalGuests.map((ag) =>
+            ag && typeof ag.idDocumentUrl === 'string' && ag.idDocumentUrl.startsWith('data:') && ag.idDocumentUrl.length > 450000
+              ? { ...ag, idDocumentUrl: '' }
+              : ag
+          );
+        }
       }
 
       const useMerge = options?.merge !== false;
@@ -3940,12 +3954,20 @@ class PMSStore {
       this.reservations[idx] = {
         ...this.reservations[idx],
         ...fieldsToApply,
-        updatedAt: new Date().toISOString()
+        updatedAt: new Date().toISOString(),
+        _pendingSync: true
       };
       const updated = this.reservations[idx];
       this.logAudit('UPDATE_RESERVATION', 'RESERVATION', updated.bookingReference || updated.id, `Updated reservation details for ${updated.primaryGuest?.name || updated.guestName || updated.id}`, 'HOTEL NIVASA');
       this.save();
-      this.syncDocToFirestore('reservations', updated.id, updated);
+      this.syncDocToFirestore('reservations', updated.id, updated).then((ok) => {
+        if (ok) {
+          this.reservations = (this.reservations || []).map((r) =>
+            r && r.id === updated.id ? { ...r, _pendingSync: false } : r
+          );
+          this.save();
+        }
+      });
       this.notify();
       return updated;
     }
