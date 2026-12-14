@@ -706,6 +706,24 @@ export function exportGuestDetailsExcel(
       const checkOutDate = formatDisplayDate(r.checkOutDate);
       const status = formatGuestStatus(r.status);
 
+      const groupRooms = Array.isArray(r.allocatedRooms) && r.allocatedRooms.length > 0
+        ? r.allocatedRooms
+        : (Array.isArray(r.configuredRooms) ? r.configuredRooms : []);
+      const roomTypesList = groupRooms.length > 0
+        ? [...new Set(groupRooms.map((gr) => String(gr?.roomTypeName || gr?.roomType || '').trim()).filter(Boolean))]
+        : [];
+      const roomNumbersList = groupRooms.length > 0
+        ? groupRooms
+            .map((gr) => String(gr?.roomNumber || (gr?.roomId ? String(gr.roomId).replace(/^rm_/, '') : '')).trim())
+            .filter((n) => n && n.toLowerCase() !== 'unassigned')
+        : [];
+      const roomType = roomTypesList.length > 0
+        ? roomTypesList.join(', ')
+        : (r.roomTypeName || r.roomType || '');
+      const roomNumber = roomNumbersList.length > 0
+        ? roomNumbersList.join(', ')
+        : (String(r.roomNumber || '').trim() || 'Unassigned');
+
       // Primary Guest
       const pg = r.primaryGuest || {};
       const primaryName =
@@ -726,7 +744,9 @@ export function exportGuestDetailsExcel(
         isPrimary: 'Yes',
         checkInDate,
         checkOutDate,
-        status
+        status,
+        roomType,
+        roomNumber
       });
 
       // Additional Guests (from additionalGuests or guests[] excluding primary)
@@ -749,7 +769,9 @@ export function exportGuestDetailsExcel(
           isPrimary: 'No',
           checkInDate,
           checkOutDate,
-          status
+          status,
+          roomType,
+          roomNumber
         });
       });
     });
@@ -780,14 +802,14 @@ export function exportGuestDetailsExcel(
     // 6. Build Data Rows XML
     let dataRowsXml = '';
     if (guestRows.length === 0) {
-      dataRowsXml = `<row r="6" spans="1:13" x14ac:dyDescent="0.25">` +
+      dataRowsXml = `<row r="6" spans="1:15" x14ac:dyDescent="0.25">` +
         `<c r="A6" s="5" t="inlineStr"><is><t>No guests found for the selected date range.</t></is></c>` +
-        `<c r="B6" s="5"/><c r="C6" s="5"/><c r="D6" s="5"/><c r="E6" s="5"/><c r="F6" s="5"/><c r="G6" s="5"/><c r="H6" s="5"/><c r="I6" s="5"/><c r="J6" s="5"/><c r="K6" s="5"/><c r="L6" s="5"/><c r="M6" s="5"/>` +
+        `<c r="B6" s="5"/><c r="C6" s="5"/><c r="D6" s="5"/><c r="E6" s="5"/><c r="F6" s="5"/><c r="G6" s="5"/><c r="H6" s="5"/><c r="I6" s="5"/><c r="J6" s="5"/><c r="K6" s="5"/><c r="L6" s="5"/><c r="M6" s="5"/><c r="N6" s="5"/><c r="O6" s="5"/>` +
         `</row>`;
     } else {
       guestRows.forEach((g, idx) => {
         const rowNum = 6 + idx;
-        dataRowsXml += `<row r="${rowNum}" spans="1:13" x14ac:dyDescent="0.25">` +
+        dataRowsXml += `<row r="${rowNum}" spans="1:15" x14ac:dyDescent="0.25">` +
           `<c r="A${rowNum}" s="5" t="inlineStr"><is><t>${escapeXml(g.resCode)}</t></is></c>` +
           `<c r="B${rowNum}" s="5" t="inlineStr"><is><t>${escapeXml(g.name)}</t></is></c>` +
           `<c r="C${rowNum}" s="5" t="inlineStr"><is><t>${escapeXml(g.email)}</t></is></c>` +
@@ -801,18 +823,39 @@ export function exportGuestDetailsExcel(
           `<c r="K${rowNum}" s="5" t="inlineStr"><is><t>${escapeXml(g.checkInDate)}</t></is></c>` +
           `<c r="L${rowNum}" s="5" t="inlineStr"><is><t>${escapeXml(g.checkOutDate)}</t></is></c>` +
           `<c r="M${rowNum}" s="5" t="inlineStr"><is><t>${escapeXml(g.status)}</t></is></c>` +
+          `<c r="N${rowNum}" s="5" t="inlineStr"><is><t>${escapeXml(g.roomType)}</t></is></c>` +
+          `<c r="O${rowNum}" s="5" t="inlineStr"><is><t>${escapeXml(g.roomNumber)}</t></is></c>` +
           `</row>`;
       });
     }
 
-    // Replace everything after row 5 with new data rows
-    const row5End = sheetXml.indexOf('</row>', sheetXml.indexOf('<row r="5"')) + 6;
+    // Add Room Type (N5) and Room Number (O5) columns to Header Row 5
+    const row5Start = sheetXml.indexOf('<row r="5"');
+    const row5End = sheetXml.indexOf('</row>', row5Start) + 6;
+    const row5Xml = sheetXml.substring(row5Start, row5End);
+    const m5StyleMatch = row5Xml.match(/<c r="M5" s="([^"]+)"/);
+    const hdrStyle = m5StyleMatch ? m5StyleMatch[1] : '4';
+    const updatedRow5Xml = row5Xml
+      .replace(/spans="1:13"/, 'spans="1:15"')
+      .replace(
+        '</row>',
+        `<c r="N5" s="${hdrStyle}" t="inlineStr"><is><t>Room Type</t></is></c>` +
+        `<c r="O5" s="${hdrStyle}" t="inlineStr"><is><t>Room Number</t></is></c></row>`
+      );
+
+    // Replace Row 5 + everything after Row 5 with updated Row 5 and new data rows
     const sheetDataEnd = sheetXml.indexOf('</sheetData>');
-    sheetXml = sheetXml.substring(0, row5End) + dataRowsXml + sheetXml.substring(sheetDataEnd);
+    sheetXml = sheetXml.substring(0, row5Start) + updatedRow5Xml + dataRowsXml + sheetXml.substring(sheetDataEnd);
+
+    // Add column widths for N (14) and O (15) if <cols> exists
+    sheetXml = sheetXml.replace(
+      '</cols>',
+      '<col min="14" max="14" width="20" customWidth="1"/><col min="15" max="15" width="16" customWidth="1"/></cols>'
+    );
 
     // Update dimension ref
     const lastRow = Math.max(6, 5 + guestRows.length);
-    sheetXml = sheetXml.replace(/dimension ref="A1:M[0-9]+"/, `dimension ref="A1:M${lastRow}"`);
+    sheetXml = sheetXml.replace(/dimension ref="A1:M[0-9]+"/, `dimension ref="A1:O${lastRow}"`);
 
     sheetEntry.content = encoder.encode(sheetXml);
     sheetEntry.size = sheetEntry.content.length;
@@ -1542,9 +1585,25 @@ export function exportNightAuditExcel(
 /**
  * Exports JSON data array directly to an Excel file (.xlsx)
  */
+function autoFitWorksheetColumns(ws, rows = []) {
+  if (!ws || !Array.isArray(rows) || rows.length === 0) return;
+  const headers = Object.keys(rows[0] || {});
+  ws['!cols'] = headers.map((key) => {
+    let maxLen = String(key).length;
+    rows.forEach((row) => {
+      const val = row?.[key];
+      const len = val === null || val === undefined ? 0 : String(val).length;
+      if (len > maxLen) maxLen = len;
+    });
+    return { wch: Math.min(48, Math.max(12, maxLen + 4)) };
+  });
+}
+
 export function exportToExcel(data, fileName = 'Report.xlsx', sheetName = 'Data') {
   try {
-    const ws = XLSX.utils.json_to_sheet(data);
+    const cleanData = Array.isArray(data) && data.length > 0 ? data : [{ Notice: 'No records found' }];
+    const ws = XLSX.utils.json_to_sheet(cleanData);
+    autoFitWorksheetColumns(ws, cleanData);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, sheetName);
     XLSX.writeFile(wb, fileName);
@@ -1566,6 +1625,7 @@ export function exportMultipleSheetsToExcel(sheetsMap, fileName = 'Multi_Sheet_R
     for (const [sheetName, data] of Object.entries(sheetsMap)) {
       const cleanData = Array.isArray(data) && data.length > 0 ? data : [{ 'Notice': 'No records found' }];
       const ws = XLSX.utils.json_to_sheet(cleanData);
+      autoFitWorksheetColumns(ws, cleanData);
       // Sheet names in Excel cannot exceed 31 chars
       const safeSheetName = sheetName.slice(0, 30);
       XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
@@ -1633,6 +1693,20 @@ export function generateGuestDetailsExport(reservations = []) {
       ? r.bookingReference.replace('#', '')
       : (r.id ? r.id.toUpperCase() : 'RES_1');
     const pg = r.primaryGuest || {};
+    const groupRooms = Array.isArray(r.allocatedRooms) && r.allocatedRooms.length > 0
+      ? r.allocatedRooms
+      : (Array.isArray(r.configuredRooms) ? r.configuredRooms : []);
+    const roomTypesList = groupRooms.length > 0
+      ? [...new Set(groupRooms.map((gr) => String(gr?.roomTypeName || gr?.roomType || '').trim()).filter(Boolean))]
+      : [];
+    const roomNumbersList = groupRooms.length > 0
+      ? groupRooms
+          .map((gr) => String(gr?.roomNumber || (gr?.roomId ? String(gr.roomId).replace(/^rm_/, '') : '')).trim())
+          .filter((n) => n && n.toLowerCase() !== 'unassigned')
+      : [];
+    const roomType = roomTypesList.length > 0 ? roomTypesList.join(', ') : (r.roomTypeName || r.roomType || '');
+    const roomNumber = roomNumbersList.length > 0 ? roomNumbersList.join(', ') : (String(r.roomNumber || '').trim() || 'Unassigned');
+
     rows.push({
       'Reservation Code': resCode,
       'Guest Name': pg.name || 'mr shankar suthar',
@@ -1646,7 +1720,9 @@ export function generateGuestDetailsExport(reservations = []) {
       'Is Primary': 'Yes',
       'Check-In Date': formatDisplayDate(r.checkInDate),
       'Check-Out Date': formatDisplayDate(r.checkOutDate),
-      'Status': formatGuestStatus(r.status)
+      'Status': formatGuestStatus(r.status),
+      'Room Type': roomType,
+      'Room Number': roomNumber
     });
   });
   return rows;
@@ -1874,21 +1950,36 @@ export function generateReservationsExport(reservations) {
     ];
   }
 
-  return reservations.map(r => ({
-    'Reservation Code': r.bookingReference || r.resNo || '#RES',
-    'Guest Name': r.primaryGuest?.name || r.guest || 'Guest',
-    'Booking Date': r.createdAt || r.arrival || '26 Oct 2026',
-    'Rooms': `${r.roomNumber || '102'} (${r.roomTypeName || r.roomType || 'Delux Room'})`,
-    'Check-In': r.checkInDate || r.arrival || '26 Oct 2026',
-    'Check-Out': r.checkOutDate || r.departure || '28 Oct 2026',
-    'Source': r.bookingSource || r.source || 'WALKIN',
-    'Total Amount': Number(r.totalAmount || 2625),
-    'Due Amount': Number(r.balanceDue !== undefined ? r.balanceDue : 0),
-    'VIP': r.isVIP ? 'YES' : 'NO',
-    'Single Lady': r.isSingleLady ? 'YES' : 'NO',
-    'Group Reservation': r.isGroup ? 'YES' : 'NO',
-    'Status': (r.status || 'confirmed').toUpperCase()
-  }));
+  return reservations.map((r) => {
+    const groupRooms = Array.isArray(r.allocatedRooms) && r.allocatedRooms.length > 0
+      ? r.allocatedRooms
+      : (Array.isArray(r.configuredRooms) ? r.configuredRooms : []);
+    const roomText = groupRooms.length > 0
+      ? groupRooms
+          .map((gr) => {
+            const num = String(gr?.roomNumber || (gr?.roomId ? String(gr.roomId).replace(/^rm_/, '') : '') || 'Unassigned').trim();
+            const rt = String(gr?.roomTypeName || gr?.roomType || '').trim();
+            return rt ? `${num} (${rt})` : num;
+          })
+          .join(', ')
+      : `${r.roomNumber || 'Unassigned'}${r.roomTypeName || r.roomType ? ` (${r.roomTypeName || r.roomType})` : ''}`;
+
+    return {
+      'Reservation Code': r.bookingReference || r.resNo || '#RES',
+      'Guest Name': r.primaryGuest?.name || r.guestName || r.guest || 'Guest',
+      'Booking Date': formatDisplayDate(r.createdAt || r.bookingDate || r.checkInDate),
+      'Rooms': roomText,
+      'Check-In': formatDisplayDate(r.checkInDate || r.arrival),
+      'Check-Out': formatDisplayDate(r.checkOutDate || r.departure),
+      'Source': String(r.bookingSource || r.source || 'Walk-in').replace(/_/g, ' ').toUpperCase(),
+      'Total Amount': Number(r.totalAmount ?? 0),
+      'Due Amount': Number(r.balanceDue ?? 0),
+      'VIP': r.isVIP ? 'YES' : 'NO',
+      'Single Lady': r.isSingleLady ? 'YES' : 'NO',
+      'Group Reservation': r.isGroup ? 'YES' : 'NO',
+      'Status': String(r.status || 'confirmed').toUpperCase()
+    };
+  });
 }
 
 /**
