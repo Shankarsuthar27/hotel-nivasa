@@ -3433,7 +3433,7 @@ class PMSStore {
       this.deletedReservationIds.delete(ref.toLowerCase());
       this.deletedReservationIds.delete(`#res_${nextNum}`);
     }
-    const tombstoneClearPromise = this.removeCloudDeletion('reservations', [
+    const tombstoneClearPromise = this.recordCloudRestoration('reservations', [
       id,
       ref,
       ref.toLowerCase(),
