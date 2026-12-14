@@ -374,7 +374,7 @@ class PMSStore {
           const name = (r.primaryGuest?.name || r.guestName || '').toLowerCase();
           if (name.includes('rahul kumar') && (r.status === 'cancelled' || !r.status)) return false;
           return true;
-        });
+        }).map(r => (r._pendingSync ? { ...r, _pendingSync: false } : r));
 
         const canonicalOrder = ['res_11', 'res_10', 'res_12', 'res_7', 'res_6', 'res_5', 'res_4', 'res_3', 'res_2', 'res_1'];
 
@@ -1425,7 +1425,9 @@ class PMSStore {
       if (r && r.id && !isDeleted(r)) {
         const existing = resMap.get(r.id);
         if (existing) {
-          if (existing._pendingSync) {
+          const localTime = new Date(existing.updatedAt || existing.checkedInAt || 0).getTime();
+          const cloudTime = new Date(r.updatedAt || r.lastSyncedAt || 0).getTime();
+          if (existing._pendingSync && localTime >= cloudTime) {
             resMap.set(r.id, existing);
             return;
           }
@@ -1436,9 +1438,6 @@ class PMSStore {
           const sameReservation =
             (!localGuest || !cloudGuest || localGuest === cloudGuest) &&
             (!existing.createdAt || !r.createdAt || existing.createdAt === r.createdAt);
-
-          const localTime = new Date(existing.updatedAt || existing.checkedInAt || 0).getTime();
-          const cloudTime = new Date(r.updatedAt || r.lastSyncedAt || 0).getTime();
 
           // Only protect local in_house / checked_out state if it's the SAME reservation and newer locally
           if (sameReservation && localTime > cloudTime && normLocal === 'in_house' && normCloud === 'confirmed') {
@@ -2695,6 +2694,7 @@ class PMSStore {
         propertyId: this.propertyId,
         lastSyncedAt: new Date().toISOString()
       });
+      delete payload._pendingSync;
 
       // If syncing the property profile itself (empty collectionName or 'properties')
       if (!collectionName || collectionName === 'property' || collectionName === 'properties') {
@@ -2793,13 +2793,13 @@ class PMSStore {
         if (
           typeof payload.primaryGuest?.idDocumentUrl === 'string' &&
           payload.primaryGuest.idDocumentUrl.startsWith('data:') &&
-          payload.primaryGuest.idDocumentUrl.length > 450000
+          payload.primaryGuest.idDocumentUrl.length > 800000
         ) {
           payload.primaryGuest = { ...payload.primaryGuest, idDocumentUrl: '' };
         }
         if (Array.isArray(payload.additionalGuests)) {
           payload.additionalGuests = payload.additionalGuests.map((ag) =>
-            ag && typeof ag.idDocumentUrl === 'string' && ag.idDocumentUrl.startsWith('data:') && ag.idDocumentUrl.length > 450000
+            ag && typeof ag.idDocumentUrl === 'string' && ag.idDocumentUrl.startsWith('data:') && ag.idDocumentUrl.length > 800000
               ? { ...ag, idDocumentUrl: '' }
               : ag
           );

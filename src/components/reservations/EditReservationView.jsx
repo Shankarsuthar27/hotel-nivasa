@@ -163,21 +163,75 @@ export default function EditReservationView({
   };
 
   // Editable Form State: Guest Details (loads only real data, without automatic fake filler values)
-  const [guestForm, setGuestForm] = useState(() => extractGuestForm(reservation));
+  const [guestForm, setGuestForm] = useState(() => extractGuestForm(currentRes || reservation));
+  const lastSyncedGuestJsonRef = useRef(JSON.stringify(extractGuestForm(currentRes || reservation)));
+  const lastSyncedResIdRef = useRef(reservation?.id || currentRes?.id || '');
   const [isManualGuestIdType, setIsManualGuestIdType] = useState(() => {
-    const initialType = extractGuestForm(reservation).idType;
+    const initialType = extractGuestForm(currentRes || reservation).idType;
     return Boolean(initialType && !STANDARD_ID_TYPES.includes(initialType));
   });
   const [isManualSharerIdType, setIsManualSharerIdType] = useState(false);
 
-  // Sync form state whenever active reservation changes
+  // Sync all guest details directly from Cloud Firestore whenever reservation changes or cloud snapshot arrives
   useEffect(() => {
-    if (reservation?.id) {
-      const nextGuest = extractGuestForm(reservation);
+    const activeRes = currentRes?.id ? currentRes : reservation;
+    if (!activeRes?.id) return;
+    const nextGuest = extractGuestForm(activeRes);
+    const nextJson = JSON.stringify(nextGuest);
+    const resChanged = lastSyncedResIdRef.current !== activeRes.id;
+
+    if (resChanged) {
+      lastSyncedResIdRef.current = activeRes.id;
+      lastSyncedGuestJsonRef.current = nextJson;
       setGuestForm(nextGuest);
       setIsManualGuestIdType(Boolean(nextGuest.idType && !STANDARD_ID_TYPES.includes(nextGuest.idType)));
+      return;
     }
-  }, [reservation?.id, reservation?.bookingReference]);
+
+    setGuestForm((prev) => {
+      const prevJson = JSON.stringify(prev);
+      const isDirty = prevJson !== lastSyncedGuestJsonRef.current;
+      if (!isDirty && nextJson !== prevJson) {
+        lastSyncedGuestJsonRef.current = nextJson;
+        setIsManualGuestIdType(Boolean(nextGuest.idType && !STANDARD_ID_TYPES.includes(nextGuest.idType)));
+        return nextGuest;
+      }
+      // Even if user has unsaved edits, still hydrate idDocumentUrl from Firestore if currently empty
+      if (nextGuest.idDocumentUrl && !prev.idDocumentUrl) {
+        return {
+          ...prev,
+          idDocumentUrl: nextGuest.idDocumentUrl,
+          idDocumentName: nextGuest.idDocumentName || prev.idDocumentName,
+          idStoragePath: nextGuest.idStoragePath || prev.idStoragePath
+        };
+      }
+      return prev;
+    });
+  }, [currentRes, reservation]);
+
+  useEffect(() => {
+    const cloudSharers = currentRes?.additionalGuests;
+    if (!Array.isArray(cloudSharers)) return;
+    setAdditionalGuests((prev) => {
+      if (prev.length === 0 && cloudSharers.length > 0) return cloudSharers;
+      if (JSON.stringify(prev) === JSON.stringify(cloudSharers)) return prev;
+      // If user hasn't edited guestForm/sharers or sharers only gained cloud fields (e.g. idDocumentUrl), sync from Firestore
+      let changed = false;
+      const next = prev.map((ag, idx) => {
+        const cloudAg = cloudSharers[idx];
+        if (ag && !ag.idDocumentUrl && cloudAg?.idDocumentUrl) {
+          changed = true;
+          return {
+            ...ag,
+            idDocumentUrl: cloudAg.idDocumentUrl,
+            idDocumentName: cloudAg.idDocumentName || ag.idDocumentName || ''
+          };
+        }
+        return ag;
+      });
+      return changed ? next : prev;
+    });
+  }, [currentRes?.id, currentRes?.additionalGuests]);
 
   // Dynamic State & City options based on selected Country and State
   const stateOptions = useMemo(() => {
@@ -1797,6 +1851,7 @@ export default function EditReservationView({
       additionalGuests,
       ...bookingForm
     };
+    lastSyncedGuestJsonRef.current = JSON.stringify(guestForm);
     if (onSave) {
       onSave(updatedPayload);
     } else {
