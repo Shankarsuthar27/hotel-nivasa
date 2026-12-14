@@ -43,7 +43,6 @@ import {
   LogOut
 } from 'lucide-react';
 import { pmsStore } from '../../services/pmsStore';
-import { uploadGuestIdDocument } from '../../services/firebaseStorage';
 import { calculateRoomTax } from '../../services/taxEngine';
 import GuestCheckInModal from './GuestCheckInModal';
 import GuestCheckOutModal from './GuestCheckOutModal';
@@ -290,7 +289,16 @@ export default function EditReservationView({
           canvas.height = height;
           const ctx = canvas.getContext('2d');
           ctx.drawImage(img, 0, 0, width, height);
-          const compressed = canvas.toDataURL('image/jpeg', 0.72);
+          let compressed = canvas.toDataURL('image/jpeg', 0.72);
+          if (compressed.length > 420000) {
+            const scale = 900 / Math.max(width, height);
+            if (scale < 1) {
+              canvas.width = Math.round(width * scale);
+              canvas.height = Math.round(height * scale);
+              canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            }
+            compressed = canvas.toDataURL('image/jpeg', 0.55);
+          }
           resolve(compressed && compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
         } catch (_) {
           resolve(rawDataUrl);
@@ -310,66 +318,41 @@ export default function EditReservationView({
       return;
     }
 
-    // 1. Read locally as Base64 DataURL (compressed for images so it fits cleanly in Firestore & localStorage)
+    // Read locally as compressed Base64 DataURL and store directly in Cloud Firestore
     const reader = new FileReader();
     reader.onload = async (event) => {
       const rawDataUrl = event.target?.result;
       if (!rawDataUrl) return;
-      const dataUrl = await compressIdDataUrl(rawDataUrl, file.type);
-      const fileName = file.name || 'id_proof.jpg';
+      setIsUploadingId(true);
+      try {
+        const dataUrl = await compressIdDataUrl(rawDataUrl, file.type);
+        const fileName = file.name || 'id_proof.jpg';
 
-      if (guestIndex === 'primary') {
-        setGuestForm((prev) => ({
-          ...prev,
-          idDocumentUrl: dataUrl,
-          idDocumentName: fileName
-        }));
-        // Update store immediately with local dataURL fallback
-        pmsStore.updateReservation(currentRes.id, {
-          primaryGuest: {
-            ...(currentRes.primaryGuest || {}),
+        if (guestIndex === 'primary') {
+          setGuestForm((prev) => ({
+            ...prev,
             idDocumentUrl: dataUrl,
             idDocumentName: fileName
-          }
-        });
-      } else {
-        handleUpdateAdditionalGuest(guestIndex, 'idDocumentUrl', dataUrl);
-        handleUpdateAdditionalGuest(guestIndex, 'idDocumentName', fileName);
-      }
-
-      // 2. Upload asynchronously to Firebase Cloud Storage
-      try {
-        setIsUploadingId(true);
-        const res = await uploadGuestIdDocument(
-          property?.id || pmsStore?.propertyId || 'prop_astha_01',
-          currentRes.id || 'res_guest',
-          file,
-          guestIndex === 'primary' ? (guestForm.idType || 'kyc') : 'kyc'
-        );
-
-        if (res?.url) {
-          if (guestIndex === 'primary') {
-            setGuestForm((prev) => ({
-              ...prev,
-              idDocumentUrl: res.url,
-              idDocumentName: fileName,
-              idStoragePath: res.path
-            }));
-            pmsStore.updateReservation(currentRes.id, {
-              primaryGuest: {
-                ...(currentRes.primaryGuest || {}),
-                idDocumentUrl: res.url,
-                idDocumentName: fileName,
-                idStoragePath: res.path
-              }
-            });
-          } else {
-            handleUpdateAdditionalGuest(guestIndex, 'idDocumentUrl', res.url);
-            handleUpdateAdditionalGuest(guestIndex, 'idStoragePath', res.path);
-          }
+          }));
+          const fullGuestName = `${guestForm.title || ''} ${guestForm.firstName || ''} ${guestForm.lastName || ''}`.trim();
+          pmsStore.updateReservation(currentRes.id, {
+            guestName: fullGuestName || currentRes.guestName || '',
+            guestPhone: guestForm.mobile || currentRes.guestPhone || '',
+            guestEmail: guestForm.email || currentRes.guestEmail || '',
+            primaryGuest: {
+              ...(currentRes.primaryGuest || {}),
+              ...guestForm,
+              phone: guestForm.mobile || currentRes.primaryGuest?.phone || '',
+              mobile: guestForm.mobile || currentRes.primaryGuest?.mobile || '',
+              name: fullGuestName || currentRes.primaryGuest?.name || '',
+              idDocumentUrl: dataUrl,
+              idDocumentName: fileName
+            }
+          });
+        } else {
+          handleUpdateAdditionalGuest(guestIndex, 'idDocumentUrl', dataUrl);
+          handleUpdateAdditionalGuest(guestIndex, 'idDocumentName', fileName);
         }
-      } catch (uploadErr) {
-        console.warn('[Firebase Storage] Offline or upload notice (saved locally as DataURL):', uploadErr.message);
       } finally {
         setIsUploadingId(false);
       }
@@ -541,32 +524,15 @@ export default function EditReservationView({
     reader.onload = async (event) => {
       const rawDataUrl = event.target?.result;
       if (!rawDataUrl) return;
-      const dataUrl = await compressIdDataUrl(rawDataUrl, file.type);
-      const fileName = file.name || 'id_proof.jpg';
-      setSharerForm((prev) => ({
-        ...prev,
-        idDocumentUrl: dataUrl,
-        idDocumentName: fileName
-      }));
-
+      setIsUploadingSharerId(true);
       try {
-        setIsUploadingSharerId(true);
-        const res = await uploadGuestIdDocument(
-          property?.id || pmsStore?.propertyId || 'prop_astha_01',
-          currentRes.id || 'res_guest',
-          file,
-          sharerForm.idType || 'kyc'
-        );
-        if (res?.url) {
-          setSharerForm((prev) => ({
-            ...prev,
-            idDocumentUrl: res.url,
-            idDocumentName: fileName,
-            idStoragePath: res.path
-          }));
-        }
-      } catch (err) {
-        console.warn('Storage upload fallback to base64:', err.message);
+        const dataUrl = await compressIdDataUrl(rawDataUrl, file.type);
+        const fileName = file.name || 'id_proof.jpg';
+        setSharerForm((prev) => ({
+          ...prev,
+          idDocumentUrl: dataUrl,
+          idDocumentName: fileName
+        }));
       } finally {
         setIsUploadingSharerId(false);
       }

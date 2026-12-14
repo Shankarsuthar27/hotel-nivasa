@@ -15,7 +15,6 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import './settings-view.css';
-import { uploadOrganizationLogo } from '../../services/firebaseStorage';
 
 const HOURS_LIST = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
 const MINUTES_LIST = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
@@ -204,32 +203,22 @@ export default function SettingsView({
       reader.readAsDataURL(file);
     });
 
-  // Handle Organization Logo Upload -> Firebase Cloud Storage
+  // Handle Organization Logo Upload -> Save compressed image directly in Cloud Firestore
   const handleIconUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setIsUploadingIcon(true);
     try {
-      const { blob, dataUrl } = await compressImage(file, 512);
-      setOrgIcon(dataUrl); // Immediate preview while uploading
-
-      try {
-        const uploaded = await uploadOrganizationLogo(property?.id || 'prop_astha_01', blob);
-        setOrgIcon(uploaded.url);
-        if (onSaveProperty) {
-          onSaveProperty({
-            organizationIcon: uploaded.url,
-            logo: ''
-          });
-        }
-        if (showToast) {
-          showToast('☁️ Organization icon uploaded to Firebase Storage.');
-        }
-      } catch (uploadErr) {
-        console.warn('Firebase Storage logo upload failed, using compressed local preview:', uploadErr);
-        if (showToast) {
-          showToast('⚠️ Firebase upload failed; saved compressed local image instead.');
-        }
+      const { dataUrl } = await compressImage(file, 512);
+      setOrgIcon(dataUrl);
+      if (onSaveProperty) {
+        onSaveProperty({
+          organizationIcon: dataUrl,
+          logo: ''
+        });
+      }
+      if (showToast) {
+        showToast('✅ Organization icon saved to Firestore.');
       }
     } catch {
       if (showToast) {
