@@ -266,6 +266,41 @@ export default function EditReservationView({
   const [lightboxPreview, setLightboxPreview] = useState(null); // { url, title, idNumber }
   const fileInputRef = useRef(null);
 
+  const compressIdDataUrl = (rawDataUrl, mimeType = '') => {
+    if (!rawDataUrl || typeof rawDataUrl !== 'string' || !rawDataUrl.startsWith('data:image/') || mimeType === 'image/svg+xml') {
+      return Promise.resolve(rawDataUrl);
+    }
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1200;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.72);
+          resolve(compressed && compressed.length < rawDataUrl.length ? compressed : rawDataUrl);
+        } catch (_) {
+          resolve(rawDataUrl);
+        }
+      };
+      img.onerror = () => resolve(rawDataUrl);
+      img.src = rawDataUrl;
+    });
+  };
+
   const handleIdFileUpload = (file, guestIndex = 'primary') => {
     if (!file) return;
 
@@ -275,11 +310,12 @@ export default function EditReservationView({
       return;
     }
 
-    // 1. Read locally as Base64 DataURL for instant zero-lag rendering
+    // 1. Read locally as Base64 DataURL (compressed for images so it fits cleanly in Firestore & localStorage)
     const reader = new FileReader();
     reader.onload = async (event) => {
-      const dataUrl = event.target?.result;
-      if (!dataUrl) return;
+      const rawDataUrl = event.target?.result;
+      if (!rawDataUrl) return;
+      const dataUrl = await compressIdDataUrl(rawDataUrl, file.type);
       const fileName = file.name || 'id_proof.jpg';
 
       if (guestIndex === 'primary') {
@@ -503,8 +539,9 @@ export default function EditReservationView({
     }
     const reader = new FileReader();
     reader.onload = async (event) => {
-      const dataUrl = event.target?.result;
-      if (!dataUrl) return;
+      const rawDataUrl = event.target?.result;
+      if (!rawDataUrl) return;
+      const dataUrl = await compressIdDataUrl(rawDataUrl, file.type);
       const fileName = file.name || 'id_proof.jpg';
       setSharerForm((prev) => ({
         ...prev,
