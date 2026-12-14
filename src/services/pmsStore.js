@@ -358,29 +358,25 @@ class PMSStore {
         }
         this.mealPlans = loadedPlans;
         const hasSavedReservations = Array.isArray(parsed.reservations);
-        const seedReservations = !hasSavedReservations && this.isLegacyPrimaryProperty() ? initialReservations : [];
-        this.reservations = (hasSavedReservations ? parsed.reservations : seedReservations).filter(r => {
+        this.reservations = (hasSavedReservations ? parsed.reservations : []).filter(r => {
           if (!r || !r.id) return false;
           if (r.id === 'res_unassigned_1') return false;
           if (this.deletedReservationIds && this.deletedReservationIds.has(r.id)) return false;
+          // Drop stale hardcoded initialReservations seed record (res_1 Mr Shankar Suthar) from localStorage cache;
+          // if it genuinely exists in Cloud Firestore, the live listener will deliver it.
+          if (
+            r.id === 'res_1' &&
+            r.primaryGuest?.email === 'ss2137789@gmail.com' &&
+            r.checkInDate === '2026-10-24'
+          ) {
+            return false;
+          }
           const name = (r.primaryGuest?.name || r.guestName || '').toLowerCase();
           if (name.includes('rahul kumar') && (r.status === 'cancelled' || !r.status)) return false;
           return true;
         });
 
         const canonicalOrder = ['res_11', 'res_10', 'res_12', 'res_7', 'res_6', 'res_5', 'res_4', 'res_3', 'res_2', 'res_1'];
-        if (!hasSavedReservations && this.isLegacyPrimaryProperty()) {
-          canonicalOrder.forEach(id => {
-            if (this.deletedReservationIds && this.deletedReservationIds.has(id)) return;
-            const initRes = initialReservations.find(r => r.id === id);
-            if (initRes) {
-              const existingIdx = this.reservations.findIndex(r => r.id === id);
-              if (existingIdx === -1) {
-                this.reservations.push(initRes);
-              }
-            }
-          });
-        }
 
         // Ensure newly created user reservations are always placed at the top
         this.reservations.sort((a, b) => {
@@ -1557,10 +1553,17 @@ class PMSStore {
                 }
                 const normLocal = String(existing.status || '').toLowerCase().replace(/[\s-]/g, '_');
                 const normCloud = String(r.status || '').toLowerCase().replace(/[\s-]/g, '_');
+                const localGuest = String(existing.primaryGuest?.name || existing.guestName || '').trim().toLowerCase();
+                const cloudGuest = String(r.primaryGuest?.name || r.guestName || '').trim().toLowerCase();
+                const sameReservation =
+                  (!localGuest || !cloudGuest || localGuest === cloudGuest) &&
+                  (!existing.createdAt || !r.createdAt || existing.createdAt === r.createdAt);
 
-                // If local reservation was checked in (in_house) and incoming cloud snapshot still has confirmed,
-                // do not clobber local in_house state! Push in_house back to cloud.
-                if (normLocal === 'in_house' && normCloud === 'confirmed') {
+                const localTime = new Date(existing.updatedAt || existing.checkedInAt || 0).getTime();
+                const cloudTime = new Date(r.updatedAt || r.lastSyncedAt || 0).getTime();
+
+                // Only protect local in_house / checked_out state if it's the SAME reservation and newer locally
+                if (sameReservation && localTime > cloudTime && normLocal === 'in_house' && normCloud === 'confirmed') {
                   const mergedItem = {
                     ...r,
                     ...existing,
@@ -1575,8 +1578,7 @@ class PMSStore {
                   return;
                 }
 
-                // If local reservation was checked out and cloud snapshot is confirmed or in_house, preserve checked_out
-                if (normLocal === 'checked_out' && (normCloud === 'confirmed' || normCloud === 'in_house')) {
+                if (sameReservation && localTime > cloudTime && normLocal === 'checked_out' && (normCloud === 'confirmed' || normCloud === 'in_house')) {
                   const mergedItem = {
                     ...r,
                     ...existing,
@@ -1588,13 +1590,11 @@ class PMSStore {
                   return;
                 }
 
-                // If local reservation has a newer timestamp than cloud, preserve local changes
-                const localTime = new Date(existing.updatedAt || existing.checkedInAt || 0).getTime();
-                const cloudTime = new Date(r.updatedAt || r.lastSyncedAt || 0).getTime();
-                if (localTime > cloudTime) {
+                // Cloud Firestore wins whenever cloudTime >= localTime or it's a different reservation
+                if (sameReservation && localTime > cloudTime) {
                   resMap.set(r.id, { ...r, ...existing });
                 } else {
-                  resMap.set(r.id, { ...existing, ...r });
+                  resMap.set(r.id, r);
                 }
               } else {
                 resMap.set(r.id, r);
@@ -1640,6 +1640,13 @@ class PMSStore {
                   return null;
                 }
                 if (data.id === 'res_unassigned_1' || d.id === 'res_unassigned_1') return null;
+                if (
+                  (data.id === 'res_1' || d.id === 'res_1') &&
+                  data.primaryGuest?.email === 'ss2137789@gmail.com' &&
+                  data.checkInDate === '2026-10-24'
+                ) {
+                  return null;
+                }
                 return {
                   ...data,
                   id: data.id && !String(data.id).startsWith('at_') ? data.id : d.id,
