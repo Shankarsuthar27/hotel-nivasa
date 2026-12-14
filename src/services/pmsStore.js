@@ -1374,6 +1374,126 @@ class PMSStore {
   stopFirebaseSync() {
     this.unsubscribers.forEach((unsub) => typeof unsub === 'function' && unsub());
     this.unsubscribers = [];
+    this._lastCloudReservations = null;
+    this._lastCloudResFromCache = false;
+    this._lastCloudDeletionsUpdatedAt = 0;
+  }
+
+  /**
+   * Merge authoritative Cloud Firestore reservations with pending local writes and save/notify.
+   */
+  applyCloudReservations(validCloudRes = [], fromCache = false) {
+    const resMap = new Map();
+    const delUpdatedMs = this._lastCloudDeletionsUpdatedAt || 0;
+
+    const isDeleted = (resOrId) => {
+      if (!this.deletedReservationIds || this.deletedReservationIds.size === 0) return false;
+      if (typeof resOrId === 'string') {
+        return (
+          this.deletedReservationIds.has(resOrId) ||
+          this.deletedReservationIds.has(resOrId.trim().toLowerCase())
+        );
+      }
+      if (!resOrId || typeof resOrId !== 'object') return false;
+      if (resOrId._pendingSync) return false;
+      // If a cloud reservation was created/updated AFTER the cloud deletions doc was last updated, do not hide it
+      const docMs = Math.max(
+        resOrId.createdAt ? Date.parse(resOrId.createdAt) || 0 : 0,
+        resOrId.updatedAt ? Date.parse(resOrId.updatedAt) || 0 : 0
+      );
+      if (delUpdatedMs > 0 && docMs > delUpdatedMs) return false;
+      return [resOrId.id, resOrId.bookingReference, resOrId._firestoreDocId]
+        .filter(Boolean)
+        .some(
+          (v) =>
+            this.deletedReservationIds.has(String(v)) ||
+            this.deletedReservationIds.has(String(v).trim().toLowerCase())
+        );
+    };
+
+    // 1. Local reservations in memory (only keep local-only items if pending sync or reading offline cache)
+    const cloudResIds = new Set(validCloudRes.map((r) => r.id).filter(Boolean));
+    (this.reservations || []).forEach((r) => {
+      if (!r || !r.id || isDeleted(r)) return;
+      if (cloudResIds.has(r.id) || r._pendingSync || fromCache) {
+        resMap.set(r.id, r);
+      }
+    });
+
+    // 2. Incoming cloud updates with non-destructive state protection
+    validCloudRes.forEach((r) => {
+      if (r && r.id && !isDeleted(r)) {
+        const existing = resMap.get(r.id);
+        if (existing) {
+          if (existing._pendingSync) {
+            resMap.set(r.id, existing);
+            return;
+          }
+          const normLocal = String(existing.status || '').toLowerCase().replace(/[\s-]/g, '_');
+          const normCloud = String(r.status || '').toLowerCase().replace(/[\s-]/g, '_');
+          const localGuest = String(existing.primaryGuest?.name || existing.guestName || '').trim().toLowerCase();
+          const cloudGuest = String(r.primaryGuest?.name || r.guestName || '').trim().toLowerCase();
+          const sameReservation =
+            (!localGuest || !cloudGuest || localGuest === cloudGuest) &&
+            (!existing.createdAt || !r.createdAt || existing.createdAt === r.createdAt);
+
+          const localTime = new Date(existing.updatedAt || existing.checkedInAt || 0).getTime();
+          const cloudTime = new Date(r.updatedAt || r.lastSyncedAt || 0).getTime();
+
+          // Only protect local in_house / checked_out state if it's the SAME reservation and newer locally
+          if (sameReservation && localTime > cloudTime && normLocal === 'in_house' && normCloud === 'confirmed') {
+            const mergedItem = {
+              ...r,
+              ...existing,
+              status: 'in_house',
+              roomId: existing.roomId || r.roomId,
+              roomNumber: existing.roomNumber || r.roomNumber,
+              checkedInAt: existing.checkedInAt || r.checkedInAt || new Date().toISOString(),
+              updatedAt: existing.updatedAt || new Date().toISOString()
+            };
+            resMap.set(r.id, mergedItem);
+            this.syncDocToFirestore('reservations', r.id, mergedItem);
+            return;
+          }
+
+          if (sameReservation && localTime > cloudTime && normLocal === 'checked_out' && (normCloud === 'confirmed' || normCloud === 'in_house')) {
+            const mergedItem = {
+              ...r,
+              ...existing,
+              status: 'checked_out',
+              checkedOutAt: existing.checkedOutAt || r.checkedOutAt || new Date().toISOString()
+            };
+            resMap.set(r.id, mergedItem);
+            this.syncDocToFirestore('reservations', r.id, mergedItem);
+            return;
+          }
+
+          if (sameReservation && localTime > cloudTime) {
+            resMap.set(r.id, { ...r, ...existing });
+          } else {
+            resMap.set(r.id, r);
+          }
+        } else {
+          resMap.set(r.id, r);
+        }
+      }
+    });
+
+    // Sort newest first by createdAt / checkInDate, then by numeric reservation serial descending
+    const merged = Array.from(resMap.values());
+    merged.sort((a, b) => {
+      const dateCmp = String(b.createdAt || b.checkInDate || '').localeCompare(String(a.createdAt || a.checkInDate || ''));
+      if (dateCmp !== 0) return dateCmp;
+      const numA = parseInt(String(a.bookingReference || a.id || '').match(/\d+/)?.[0] || '0', 10);
+      const numB = parseInt(String(b.bookingReference || b.id || '').match(/\d+/)?.[0] || '0', 10);
+      return numB - numA;
+    });
+
+    this.reservations = merged;
+    this.rooms = this.sanitizeStaleOccupiedRooms(this.rooms, this.reservations);
+    this.cloudStatus = 'LIVE';
+    this.save();
+    this.notify();
   }
 
   async initFirebaseSync() {
@@ -1395,7 +1515,19 @@ class PMSStore {
       const unsubDeletions = onSnapshot(
         delRef,
         (snapshot) => {
-          if (!snapshot.exists()) return;
+          if (!snapshot.exists()) {
+            const pending = this._pendingDeletedResIds || new Set();
+            const prevSize = this.deletedReservationIds ? this.deletedReservationIds.size : 0;
+            this.deletedReservationIds = new Set(pending);
+            this._lastCloudDeletionsUpdatedAt = 0;
+            if (prevSize !== this.deletedReservationIds.size) {
+              this.save();
+              if (Array.isArray(this._lastCloudReservations)) {
+                this.applyCloudReservations(this._lastCloudReservations, Boolean(this._lastCloudResFromCache));
+              }
+            }
+            return;
+          }
           const data = snapshot.data() || {};
           let stateChanged = false;
 
@@ -1450,29 +1582,42 @@ class PMSStore {
             }
           }
 
-          // 4. Process cloud-deleted reservations by ID / bookingReference / _firestoreDocId
-          if (Array.isArray(data.reservations) && data.reservations.length > 0) {
-            if (!this.deletedReservationIds) this.deletedReservationIds = new Set();
-            const delUpdatedMs = data.updatedAt ? Date.parse(data.updatedAt) : 0;
-            const activeReusedIds = new Set();
-            (this.reservations || []).forEach((r) => {
-              if (!r || !r.id) return;
-              const resCreatedMs = r.createdAt ? Date.parse(r.createdAt) : 0;
-              if (r._pendingSync || (delUpdatedMs > 0 && resCreatedMs > delUpdatedMs)) {
-                activeReusedIds.add(String(r.id).trim().toLowerCase());
-                if (r.bookingReference) activeReusedIds.add(String(r.bookingReference).trim().toLowerCase());
-              }
-            });
+          // 4. Sync cloud-deleted reservations authoritatively (add new deletes AND remove restored IDs)
+          const prevDeletedSet = this.deletedReservationIds || new Set();
+          const delUpdatedMs = data.updatedAt ? Date.parse(data.updatedAt) : 0;
+          this._lastCloudDeletionsUpdatedAt = Number.isFinite(delUpdatedMs) ? delUpdatedMs : 0;
 
-            const delResIds = new Set();
-            data.reservations.forEach((id) => {
-              const clean = String(id || '').trim().toLowerCase();
-              if (clean && !activeReusedIds.has(clean)) {
-                delResIds.add(clean);
-                this.deletedReservationIds.add(clean);
-                this.deletedReservationIds.add(String(id));
-              }
-            });
+          const activeReusedIds = new Set();
+          (this.reservations || []).forEach((r) => {
+            if (!r || !r.id) return;
+            const resCreatedMs = r.createdAt ? Date.parse(r.createdAt) : 0;
+            if (r._pendingSync || (delUpdatedMs > 0 && resCreatedMs > delUpdatedMs)) {
+              activeReusedIds.add(String(r.id).trim().toLowerCase());
+              if (r.bookingReference) activeReusedIds.add(String(r.bookingReference).trim().toLowerCase());
+            }
+          });
+
+          const nextDeletedSet = new Set(this._pendingDeletedResIds || []);
+          const delResIds = new Set();
+          const cloudDelReservations = Array.isArray(data.reservations) ? data.reservations : [];
+          cloudDelReservations.forEach((id) => {
+            const clean = String(id || '').trim().toLowerCase();
+            if (clean && !activeReusedIds.has(clean)) {
+              delResIds.add(clean);
+              nextDeletedSet.add(clean);
+              nextDeletedSet.add(String(id));
+            }
+          });
+
+          const deletedSetChanged =
+            nextDeletedSet.size !== prevDeletedSet.size ||
+            Array.from(nextDeletedSet).some((v) => !prevDeletedSet.has(v));
+          this.deletedReservationIds = nextDeletedSet;
+          if (deletedSetChanged) {
+            stateChanged = true;
+          }
+
+          if (delResIds.size > 0) {
             const prevResCount = (this.reservations || []).length;
             this.reservations = (this.reservations || []).filter((r) => {
               if (!r) return false;
@@ -1490,16 +1635,20 @@ class PMSStore {
 
           if (stateChanged) {
             this.save();
-            this.notify();
+            if (Array.isArray(this._lastCloudReservations)) {
+              this.applyCloudReservations(this._lastCloudReservations, Boolean(this._lastCloudResFromCache));
+            } else {
+              this.notify();
+            }
           }
         },
         () => {}
       );
       this.unsubscribers.push(unsubDeletions);
 
-      // 2. Real-time Listener: Reservations (bounded to active/recent 500 records)
+      // 2. Real-time Listener: Reservations (bounded to active/recent 1000 records)
       const resCol = collection(db, 'properties', this.propertyId, 'reservations');
-      const resQuery = query(resCol, limit(500));
+      const resQuery = query(resCol, limit(1000));
       const unsubRes = onSnapshot(
         resQuery,
         (snapshot) => {
@@ -1512,111 +1661,10 @@ class PMSStore {
             return true;
           });
 
-          // Two-way merge: Preserve all local reservations created in PMS while merging cloud updates
-          const resMap = new Map();
-          const isDeleted = (resOrId) => {
-            if (!this.deletedReservationIds || this.deletedReservationIds.size === 0) return false;
-            if (typeof resOrId === 'string') {
-              return (
-                this.deletedReservationIds.has(resOrId) ||
-                this.deletedReservationIds.has(resOrId.trim().toLowerCase())
-              );
-            }
-            if (!resOrId || typeof resOrId !== 'object') return false;
-            if (resOrId._pendingSync) return false;
-            return [resOrId.id, resOrId.bookingReference, resOrId._firestoreDocId]
-              .filter(Boolean)
-              .some(
-                (v) =>
-                  this.deletedReservationIds.has(String(v)) ||
-                  this.deletedReservationIds.has(String(v).trim().toLowerCase())
-              );
-          };
-
-          // 1. Local reservations in memory (only keep local-only items if pending sync or reading offline cache)
-          const cloudResIds = new Set(validCloudRes.map((r) => r.id).filter(Boolean));
-          (this.reservations || []).forEach((r) => {
-            if (!r || !r.id || isDeleted(r)) return;
-            if (cloudResIds.has(r.id) || r._pendingSync || snapshot.metadata?.fromCache) {
-              resMap.set(r.id, r);
-            }
-          });
-
-          // 3. Incoming cloud updates with non-destructive state protection
-          validCloudRes.forEach((r) => {
-            if (r && r.id && !isDeleted(r)) {
-              const existing = resMap.get(r.id);
-              if (existing) {
-                if (existing._pendingSync) {
-                  resMap.set(r.id, existing);
-                  return;
-                }
-                const normLocal = String(existing.status || '').toLowerCase().replace(/[\s-]/g, '_');
-                const normCloud = String(r.status || '').toLowerCase().replace(/[\s-]/g, '_');
-                const localGuest = String(existing.primaryGuest?.name || existing.guestName || '').trim().toLowerCase();
-                const cloudGuest = String(r.primaryGuest?.name || r.guestName || '').trim().toLowerCase();
-                const sameReservation =
-                  (!localGuest || !cloudGuest || localGuest === cloudGuest) &&
-                  (!existing.createdAt || !r.createdAt || existing.createdAt === r.createdAt);
-
-                const localTime = new Date(existing.updatedAt || existing.checkedInAt || 0).getTime();
-                const cloudTime = new Date(r.updatedAt || r.lastSyncedAt || 0).getTime();
-
-                // Only protect local in_house / checked_out state if it's the SAME reservation and newer locally
-                if (sameReservation && localTime > cloudTime && normLocal === 'in_house' && normCloud === 'confirmed') {
-                  const mergedItem = {
-                    ...r,
-                    ...existing,
-                    status: 'in_house',
-                    roomId: existing.roomId || r.roomId,
-                    roomNumber: existing.roomNumber || r.roomNumber,
-                    checkedInAt: existing.checkedInAt || r.checkedInAt || new Date().toISOString(),
-                    updatedAt: existing.updatedAt || new Date().toISOString()
-                  };
-                  resMap.set(r.id, mergedItem);
-                  this.syncDocToFirestore('reservations', r.id, mergedItem);
-                  return;
-                }
-
-                if (sameReservation && localTime > cloudTime && normLocal === 'checked_out' && (normCloud === 'confirmed' || normCloud === 'in_house')) {
-                  const mergedItem = {
-                    ...r,
-                    ...existing,
-                    status: 'checked_out',
-                    checkedOutAt: existing.checkedOutAt || r.checkedOutAt || new Date().toISOString()
-                  };
-                  resMap.set(r.id, mergedItem);
-                  this.syncDocToFirestore('reservations', r.id, mergedItem);
-                  return;
-                }
-
-                // Cloud Firestore wins whenever cloudTime >= localTime or it's a different reservation
-                if (sameReservation && localTime > cloudTime) {
-                  resMap.set(r.id, { ...r, ...existing });
-                } else {
-                  resMap.set(r.id, r);
-                }
-              } else {
-                resMap.set(r.id, r);
-              }
-            }
-          });
-
-          // Sort newest first by createdAt / checkInDate, then by numeric reservation serial descending
-          const merged = Array.from(resMap.values());
-          merged.sort((a, b) => {
-            const dateCmp = String(b.createdAt || b.checkInDate || '').localeCompare(String(a.createdAt || a.checkInDate || ''));
-            if (dateCmp !== 0) return dateCmp;
-            const numA = parseInt(String(a.bookingReference || a.id || '').match(/\d+/)?.[0] || '0', 10);
-            const numB = parseInt(String(b.bookingReference || b.id || '').match(/\d+/)?.[0] || '0', 10);
-            return numB - numA;
-          });
-
-          this.reservations = merged;
-          this.rooms = this.sanitizeStaleOccupiedRooms(this.rooms, this.reservations);
-          this.cloudStatus = 'LIVE';
-          this.save();
-          this.notify();
+          const fromCache = Boolean(snapshot.metadata?.fromCache);
+          this._lastCloudReservations = validCloudRes;
+          this._lastCloudResFromCache = fromCache;
+          this.applyCloudReservations(validCloudRes, fromCache);
         },
         (err) => {
           console.warn('[Firebase Firestore] Reservations listener note:', err.message);
@@ -7667,9 +7715,12 @@ class PMSStore {
     const deleteIds = [targetResId, res.bookingReference, refNoHash, res._firestoreDocId].filter(Boolean);
 
     if (!this.deletedReservationIds) this.deletedReservationIds = new Set();
+    if (!this._pendingDeletedResIds) this._pendingDeletedResIds = new Set();
     deleteIds.forEach((id) => {
       this.deletedReservationIds.add(String(id));
       this.deletedReservationIds.add(String(id).trim().toLowerCase());
+      this._pendingDeletedResIds.add(String(id));
+      this._pendingDeletedResIds.add(String(id).trim().toLowerCase());
     });
 
     this.reservations = this.reservations.filter(r => r.id !== targetResId);
@@ -7715,7 +7766,14 @@ class PMSStore {
     if (refNoHash && refNoHash !== targetResId && refNoHash !== res._firestoreDocId && refNoHash !== res.bookingReference) {
       this.deleteDocFromFirestore('reservations', refNoHash);
     }
-    this.recordCloudDeletion('reservations', deleteIds);
+    this.recordCloudDeletion('reservations', deleteIds).finally(() => {
+      if (this._pendingDeletedResIds) {
+        deleteIds.forEach((id) => {
+          this._pendingDeletedResIds.delete(String(id));
+          this._pendingDeletedResIds.delete(String(id).trim().toLowerCase());
+        });
+      }
+    });
     this.notify();
     return true;
   }
