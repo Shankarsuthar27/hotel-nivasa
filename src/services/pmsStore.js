@@ -1490,6 +1490,7 @@ class PMSStore {
     });
 
     this.reservations = merged;
+    this.reconcileAllFolioTotals();
     this.rooms = this.sanitizeStaleOccupiedRooms(this.rooms, this.reservations);
     this.cloudStatus = 'LIVE';
     this.save();
@@ -1947,12 +1948,13 @@ class PMSStore {
           } else {
             const mergedFolios = { ...newFolios };
             Object.entries(this.folios || {}).forEach(([fid, f]) => {
-              if (f && f._pendingSync && !mergedFolios[fid]) {
+              if (f && f._pendingSync) {
                 mergedFolios[fid] = f;
               }
             });
             this.folios = mergedFolios;
           }
+          this.reconcileAllFolioTotals();
           this.cloudStatus = 'LIVE';
           this.save();
           this.notify();
@@ -5328,6 +5330,79 @@ class PMSStore {
       balanceDue: newBalance,
       status: newBalance <= 0 ? 'SETTLED' : 'OPEN'
     };
+  }
+
+  /**
+   * Reconcile all reservations and folios in memory from actual non-voided folio transactions
+   * so Charges, Paid, Tax, and Outstanding are identical across every view and report.
+   */
+  reconcileAllFolioTotals() {
+    if (!Array.isArray(this.reservations) || !this.folios) return;
+    const nextReservations = this.reservations.map((res) => {
+      if (!res || !res.folioId) return res;
+      const folio = this.folios[res.folioId];
+      if (!folio || !Array.isArray(folio.transactions) || folio.transactions.length === 0) return res;
+
+      let totalDebits = 0;
+      let totalCredits = 0;
+      let totalTax = 0;
+
+      folio.transactions.forEach((t) => {
+        if (!t || t.isVoided) return;
+        const isCred =
+          t.direction === 'CREDIT' ||
+          t.direction === 'Credit' ||
+          t.type === 'PAYMENT' ||
+          Number(t.amount) < 0;
+        if (isCred) {
+          totalCredits += Math.abs(Number(t.amount) || 0);
+        } else {
+          totalDebits += Number(t.amount) || 0;
+          totalTax += Number(t.tax || 0);
+        }
+      });
+
+      const newTotal = Math.round((totalDebits + totalTax) * 100) / 100;
+      const newPaid = Math.round(totalCredits * 100) / 100;
+      const newTax = Math.round(totalTax * 100) / 100;
+      const newBalance = Math.max(0, Math.round((newTotal - newPaid) * 100) / 100);
+      const nextStatus = newBalance <= 0 ? 'SETTLED' : 'OPEN';
+
+      if (
+        folio.totalDebits !== newTotal ||
+        folio.totalCredits !== newPaid ||
+        folio.totalTax !== newTax ||
+        folio.balanceDue !== newBalance ||
+        folio.status !== nextStatus
+      ) {
+        this.folios[res.folioId] = {
+          ...folio,
+          totalDebits: newTotal,
+          totalCredits: newPaid,
+          totalTax: newTax,
+          balanceDue: newBalance,
+          status: nextStatus
+        };
+      }
+
+      if (
+        res.totalAmount !== newTotal ||
+        res.paidAmount !== newPaid ||
+        res.taxAmount !== newTax ||
+        res.balanceDue !== newBalance
+      ) {
+        return {
+          ...res,
+          totalAmount: newTotal,
+          paidAmount: newPaid,
+          taxAmount: newTax,
+          balanceDue: newBalance
+        };
+      }
+      return res;
+    });
+
+    this.reservations = nextReservations;
   }
 
   addFolioTransaction(reservationId, transaction) {
