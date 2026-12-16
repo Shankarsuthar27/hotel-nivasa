@@ -156,7 +156,12 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
   const invoiceSummary = generateTaxInvoiceSummary(
     isCancelledStatus ? [] : transactions,
     property,
-    guestWithGstin
+    guestWithGstin,
+    undefined,
+    {
+      isTaxExempt: Boolean(reservation.isTaxExempt),
+      isComplimentary: Boolean(reservation.isComplimentary)
+    }
   );
 
   const totalPayments = transactions.reduce((sum, tx) => {
@@ -199,7 +204,7 @@ export default function GstInvoiceModal({ isOpen, onClose, reservation, folio, p
     reservation.primaryGuest?.address,
     reservation.primaryGuest?.city,
     reservation.primaryGuest?.state,
-    reservation.primaryGuest?.postalCode
+    reservation.primaryGuest?.postalCode || reservation.primaryGuest?.zip
   ].filter(Boolean);
 
   const propertyCityLine = [

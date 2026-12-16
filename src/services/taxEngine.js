@@ -417,8 +417,9 @@ export function isInterstateBilling(propertyGstin, guestGstin) {
  * Aggregates all debit transactions of a folio into legal GST invoice rows
  * honoring live Tax Rules & Definitions for accommodation charges.
  */
-export function generateTaxInvoiceSummary(transactions = [], property, guest, overrideTaxRules) {
+export function generateTaxInvoiceSummary(transactions = [], property, guest, overrideTaxRules, options = {}) {
   const isInterstate = isInterstateBilling(property?.gstin, guest?.gstin);
+  const globalExempt = Boolean(options?.isTaxExempt || options?.isComplimentary);
 
   const lineItems = [];
   let totalTaxable = 0;
@@ -427,21 +428,24 @@ export function generateTaxInvoiceSummary(transactions = [], property, guest, ov
   let totalIgst = 0;
   let totalGross = 0;
 
-  transactions.forEach((tx, idx) => {
+  transactions.forEach((tx) => {
     if (
       !tx ||
       tx.isVoided ||
       tx.type === 'PAYMENT' ||
+      tx.type === 'TAX' ||
       tx.direction === 'CREDIT' ||
       tx.direction === 'Credit' ||
       Number(tx.amount) <= 0
     ) {
-      return; // Skip payments/credits/voided entries
+      return; // Skip payments/credits/voided/standalone tax entries
     }
 
     const isFnb = tx.type === 'EXTRA_SERVICE' || tx.type === 'FNB';
     const sacCode = isFnb ? SAC_CODES.RESTAURANT_FNB : SAC_CODES.ACCOMMODATION;
+    // Folio transaction amounts are always stored as pre-tax taxable values.
     const baseAmount = Number(tx.amount) || 0;
+    const isExempt = globalExempt || Boolean(tx.isTaxExempt || tx.isComplimentary);
 
     let taxRate = 0;
     let cgstRate = 0;
@@ -450,10 +454,35 @@ export function generateTaxInvoiceSummary(transactions = [], property, guest, ov
     let cgst = 0;
     let sgst = 0;
     let igst = 0;
-    let taxableValue = baseAmount;
+    const taxableValue = baseAmount;
     let rowTotal = baseAmount;
 
-    if (isFnb) {
+    const hasStoredTax = typeof tx.tax === 'number' && Number.isFinite(tx.tax);
+
+    if (isExempt) {
+      rowTotal = taxableValue;
+    } else if (hasStoredTax && tx.tax > 0) {
+      const totalRowTax = round2(tx.tax);
+      if (typeof tx.taxRate === 'number' && tx.taxRate > 0) {
+        taxRate = round2(tx.taxRate);
+      } else if (taxableValue > 0) {
+        const inferred = (totalRowTax / taxableValue) * 100;
+        taxRate = isFnb && Math.abs(inferred - 5) < 0.1 ? 5 : round2(inferred);
+      }
+
+      if (isInterstate) {
+        igstRate = taxRate;
+        igst = totalRowTax;
+      } else {
+        cgstRate = round2(taxRate / 2);
+        sgstRate = round2(taxRate - cgstRate);
+        cgst = round2(totalRowTax / 2);
+        sgst = round2(totalRowTax - cgst);
+      }
+      rowTotal = round2(taxableValue + totalRowTax);
+    } else if (hasStoredTax && tx.tax === 0 && (tx.taxRate === 0 || (isFnb && tx.taxPricingMode))) {
+      rowTotal = taxableValue;
+    } else if (isFnb) {
       taxRate = 5;
       if (isInterstate) {
         igstRate = taxRate;
@@ -466,12 +495,12 @@ export function generateTaxInvoiceSummary(transactions = [], property, guest, ov
       }
       rowTotal = round2(baseAmount + cgst + sgst + igst);
     } else {
+      // baseAmount is already pre-tax; never re-extract inclusive tax.
       const calc = calculateRoomTax(baseAmount, 1, {
         isInterstate,
-        isTaxInclusive: tx.isTaxInclusive,
+        isTaxInclusive: false,
         taxRules: overrideTaxRules
       });
-      taxableValue = calc.taxableAmount;
       taxRate = calc.gstRate;
       cgstRate = calc.cgstRate;
       sgstRate = calc.sgstRate;
