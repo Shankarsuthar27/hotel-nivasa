@@ -1,0 +1,224 @@
+rules_version = '2';
+
+// Multi-Tenant SaaS Security Rules for Hotel PMS Pro + Public Website (prop_astha_01)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userEmail() {
+      return isSignedIn() && request.auth.token.email != null
+        ? request.auth.token.email
+        : '';
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && userEmail() == 'superadmin@hotelpms.pro';
+    }
+
+    function staffPath(propertyId) {
+      return /databases/$(database)/documents/properties/$(propertyId)/staff/$(request.auth.uid);
+    }
+
+    function hasStaffProfile(propertyId) {
+      return isSignedIn() && exists(staffPath(propertyId));
+    }
+
+    function staffData(propertyId) {
+      return get(staffPath(propertyId)).data;
+    }
+
+    function saasUserPath() {
+      return /databases/$(database)/documents/saasUsers/$(userEmail().lower().replace('[^a-z0-9._-]', '_'));
+    }
+
+    function saasUserLocalPath() {
+      return /databases/$(database)/documents/saasUsers/$(userEmail().split('@')[0].lower().replace('[^a-z0-9._-]', '_'));
+    }
+
+    function isActiveSaasUser(propertyId) {
+      return isSignedIn()
+        && userEmail() != ''
+        && (
+          (
+            exists(saasUserPath())
+            && get(saasUserPath()).data.propertyId == propertyId
+            && (!('status' in get(saasUserPath()).data) || get(saasUserPath()).data.status == 'ACTIVE')
+          ) || (
+            userEmail().matches('.*@client\\.hotelpms\\.pro$')
+            && exists(saasUserLocalPath())
+            && get(saasUserLocalPath()).data.propertyId == propertyId
+            && (!('status' in get(saasUserLocalPath()).data) || get(saasUserLocalPath()).data.status == 'ACTIVE')
+          )
+        );
+    }
+
+    function tenantOwnerMatches(propertyId) {
+      let tenantPath = /databases/$(database)/documents/saasTenants/$(propertyId);
+      return isSignedIn()
+        && userEmail() != ''
+        && exists(tenantPath)
+        && (
+          get(tenantPath).data.ownerEmail.lower() == userEmail().lower()
+          || (
+            userEmail().matches('.*@client\\.hotelpms\\.pro$')
+            && get(tenantPath).data.ownerLoginId.split('@')[0].lower().replace('[^a-z0-9._-]', '_')
+              == userEmail().split('@')[0].lower().replace('[^a-z0-9._-]', '_')
+          )
+        );
+    }
+
+    function isActiveStaff(propertyId) {
+      return (
+        hasStaffProfile(propertyId)
+        && (!('status' in staffData(propertyId)) || staffData(propertyId).status == 'ACTIVE')
+      ) || isActiveSaasUser(propertyId) || tenantOwnerMatches(propertyId);
+    }
+
+    function isOwner(propertyId) {
+      return (
+        hasStaffProfile(propertyId)
+        && (!('status' in staffData(propertyId)) || staffData(propertyId).status == 'ACTIVE')
+        && (staffData(propertyId).role == 'Owner' || staffData(propertyId).permissions.allowAll == true)
+      ) || (
+        isActiveSaasUser(propertyId)
+        && (get(saasUserPath()).data.role == 'Owner' || get(saasUserPath()).data.permissions.allowAll == true)
+      ) || tenantOwnerMatches(propertyId);
+    }
+
+    function isPropAsthaStaff() {
+      return isSuperAdmin()
+        || isActiveStaff('prop_astha_01')
+        || (
+          isSignedIn()
+          && userEmail().matches('.*@(hotelnivasa\\.com|staff\\.hotelnivasa\\.com|asthasoftindia\\.com|hotelastha\\.com)$')
+        );
+    }
+
+    function isTenantSubscriptionActive(propertyId) {
+      let tenantPath = /databases/$(database)/documents/saasTenants/$(propertyId);
+      return !exists(tenantPath)
+        || get(tenantPath).data.subscriptionStatus == 'ACTIVE'
+        || get(tenantPath).data.subscriptionStatus == 'TRIAL';
+    }
+
+    // Tenant-scoped Property Documents and Nested Subcollections
+    match /properties/{propertyId} {
+      allow get: if propertyId == 'prop_astha_01';
+      allow read, write: if isSuperAdmin()
+        || (propertyId == 'prop_astha_01' && isPropAsthaStaff())
+        || (
+          propertyId != 'prop_astha_01'
+          && isActiveStaff(propertyId)
+          && isTenantSubscriptionActive(propertyId)
+        );
+
+      // Public read for Hotel Nivasa website room catalog, rates, availability, and tax rules
+      match /roomTypes/{docId} {
+        allow read: if propertyId == 'prop_astha_01';
+      }
+      match /ratePlans/{docId} {
+        allow read: if propertyId == 'prop_astha_01';
+      }
+      match /rooms/{docId} {
+        allow read: if propertyId == 'prop_astha_01';
+      }
+      match /taxRules/{docId} {
+        allow read: if propertyId == 'prop_astha_01';
+      }
+
+      // Allow website guests to submit new confirmed bookings into "website booking"
+      match /{subcollection}/{docId} {
+        allow create: if propertyId == 'prop_astha_01' && subcollection == 'website booking';
+      }
+
+      match /{subcollection=**} {
+        allow read, write: if isSuperAdmin()
+          || (propertyId == 'prop_astha_01' && isPropAsthaStaff())
+          || (
+            propertyId != 'prop_astha_01'
+            && isActiveStaff(propertyId)
+            && isTenantSubscriptionActive(propertyId)
+          );
+      }
+    }
+
+    // SaaS Platform & Tenant Directory Collections
+    match /saasPlatform/{docId} {
+      allow get: if true;
+      allow list, write: if isSuperAdmin();
+    }
+
+    match /saasTenants/{propertyId} {
+      allow get: if true;
+      allow list: if isSuperAdmin();
+      allow create, update, delete: if isSuperAdmin();
+    }
+
+    match /saasDomains/{domain} {
+      allow get: if true;
+      allow list, create, update, delete: if isSuperAdmin();
+    }
+
+    match /saasUsers/{loginKey} {
+      allow get: if true;
+      allow list: if isSuperAdmin()
+        || (request.query.limit != null && request.query.limit <= 5);
+      allow create, update: if isSuperAdmin()
+        || (
+          isSignedIn()
+          && request.resource.data.propertyId != null
+          && request.resource.data.propertyId != 'prop_astha_01'
+          && isOwner(request.resource.data.propertyId)
+        );
+      allow delete: if isSuperAdmin();
+    }
+
+    // Legacy Root Collections — restricted to prop_astha_01 staff only
+    match /rooms/{roomId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /roomTypes/{rtId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /reservations/{resId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /ratePlans/{rpId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /mealPlans/{mpId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /settings/{docId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /folios/{folioId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /auditTrail/{logId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /guests/{guestId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /nightAudits/{auditId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /otaChannels/{channelId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /staff/{staffId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+    match /taxRules/{ruleId} {
+      allow get: if true;
+      allow list, write: if isPropAsthaStaff();
+    }
+    match /teamMembers/{memberId} {
+      allow read, write: if isPropAsthaStaff();
+    }
+  }
+}
