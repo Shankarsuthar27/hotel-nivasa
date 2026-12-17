@@ -16,9 +16,8 @@ import { db, firebaseConfig, getFirebaseAuth, isFirebaseAuthEnabled } from './fi
 import { initialTaxRules } from '../data/initialPmsData';
 
 export const STAFF_AUTH_DOMAIN = 'staff.hotelnivasa.com';
-export const SUPER_ADMIN_ID = 'SUPER-ADMIN';
-export const SUPER_ADMIN_EMAIL = 'superadmin@hotelpms.pro';
-const DEFAULT_SUPER_ADMIN_PASS = 'SuperAdmin@123';
+export const SUPER_ADMIN_ID = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPER_ADMIN_ID) || 'SUPER-ADMIN';
+export const SUPER_ADMIN_EMAIL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SUPER_ADMIN_EMAIL) || 'superadmin@hotelpms.pro';
 
 let isStaffLoginInProgress = false;
 export function getIsStaffLoginInProgress() {
@@ -44,7 +43,7 @@ function toValidClientAuthEmail(rawEmailOrId, fallbackId = 'tenant') {
   return `${local}@client.hotelpms.pro`;
 }
 
-// Pre-configured official demo staff credentials for instant testing & staging
+// Pre-configured demo staff role metadata (no hardcoded passwords; authentication uses Firebase Auth or salted DB hashes)
 export const DEMO_STAFF_ACCOUNTS = [
   {
     id: 'usr_owner',
@@ -53,7 +52,6 @@ export const DEMO_STAFF_ACCOUNTS = [
     email: 'info@hotelnivasa.com',
     role: 'Owner',
     avatar: '👑',
-    password: 'Password@123',
     initials: 'HN',
     status: 'ACTIVE',
     description: 'Full administrative access across all hotel properties and financials.'
@@ -65,7 +63,6 @@ export const DEMO_STAFF_ACCOUNTS = [
     email: 'manager@hotelnivasa.com',
     role: 'Hotel Manager / GM',
     avatar: '💼',
-    password: 'Password@123',
     initials: 'GM',
     status: 'ACTIVE',
     description: 'Operational manager with complete access to rates, rooms, and reports.'
@@ -77,7 +74,6 @@ export const DEMO_STAFF_ACCOUNTS = [
     email: 'frontdesk@hotelnivasa.com',
     role: 'Front Desk / Receptionist',
     avatar: '🛎️',
-    password: 'Password@123',
     initials: 'RS',
     status: 'ACTIVE',
     description: 'Front office operator for check-ins, check-outs, folios, and tape chart.'
@@ -89,7 +85,6 @@ export const DEMO_STAFF_ACCOUNTS = [
     email: 'housekeeper@hotelnivasa.com',
     role: 'Housekeeping',
     avatar: '🧹',
-    password: 'Password@123',
     initials: 'PV',
     status: 'ACTIVE',
     description: 'Housekeeping supervisor for room cleaning status and inspections.'
@@ -101,7 +96,6 @@ export const DEMO_STAFF_ACCOUNTS = [
     email: 'auditor@hotelnivasa.com',
     role: 'Finance / Accountant',
     avatar: '🌙',
-    password: 'Password@123',
     initials: 'AP',
     status: 'ACTIVE',
     description: 'Night audit officer for day close and revenue posting.'
@@ -376,44 +370,51 @@ async function performLoginStaff(idOrEmail, password, teamMembers = []) {
     cleanIdentifier === SUPER_ADMIN_ID.toLowerCase() ||
     cleanIdentifier === SUPER_ADMIN_EMAIL.toLowerCase()
   ) {
-    let superAdminValid = cleanPass === DEFAULT_SUPER_ADMIN_PASS;
+    let superAdminValid = false;
+    let hasStoredHash = false;
     if (db) {
       try {
         const saSnap = await getDoc(doc(db, 'saasPlatform', 'superAdmin'));
         if (saSnap.exists()) {
           const saData = saSnap.data() || {};
           if (saData.passwordHash && saData.passwordSalt) {
+            hasStoredHash = true;
             const h = await hashStaffPassword(cleanPass, saData.passwordSalt);
             superAdminValid = h === saData.passwordHash;
           }
         }
       } catch (_) {}
     }
-    if (superAdminValid) {
-      const authInst = getFirebaseAuth();
-      if (authInst) {
-        try {
-          await signInWithEmailAndPassword(authInst, SUPER_ADMIN_EMAIL, cleanPass);
-        } catch (authErr) {
-          console.warn('[Firebase Auth] Super Admin signIn error:', authErr?.code || authErr?.message);
-          if (authErr?.code === 'auth/user-not-found' || authErr?.code === 'auth/invalid-credential') {
-            try {
-              await createUserWithEmailAndPassword(authInst, SUPER_ADMIN_EMAIL, cleanPass);
-            } catch (createErr) {
-              console.warn('[Firebase Auth] Super Admin create error:', createErr?.code || createErr?.message);
-            }
+
+    const authInst = getFirebaseAuth();
+    if (authInst && (!hasStoredHash || superAdminValid)) {
+      try {
+        await signInWithEmailAndPassword(authInst, SUPER_ADMIN_EMAIL, cleanPass);
+        if (authInst.currentUser?.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) {
+          superAdminValid = true;
+        }
+      } catch (authErr) {
+        console.warn('[Firebase Auth] Super Admin signIn error:', authErr?.code || authErr?.message);
+        if (superAdminValid && (authErr?.code === 'auth/user-not-found' || authErr?.code === 'auth/invalid-credential')) {
+          try {
+            await createUserWithEmailAndPassword(authInst, SUPER_ADMIN_EMAIL, cleanPass);
+          } catch (createErr) {
+            console.warn('[Firebase Auth] Super Admin create error:', createErr?.code || createErr?.message);
           }
         }
-        if (authInst.currentUser?.email?.toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase()) {
-          try {
-            await signOut(authInst);
-          } catch (_) {}
-          return {
-            success: false,
-            error: 'Firebase Auth sign-in failed for superadmin@hotelpms.pro. Verify the password in Firebase Authentication.'
-          };
-        }
       }
+      if (superAdminValid && authInst.currentUser?.email?.toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase()) {
+        try {
+          await signOut(authInst);
+        } catch (_) {}
+        return {
+          success: false,
+          error: 'Firebase Auth sign-in failed for Super Admin. Verify your credentials in Firebase Authentication.'
+        };
+      }
+    }
+
+    if (superAdminValid) {
       return {
         success: true,
         isSuperAdmin: true,
@@ -548,21 +549,12 @@ async function performLoginStaff(idOrEmail, password, teamMembers = []) {
     }
   }
 
-  // 0. Lookup in Owner-managed teamMembers directory (by staffId, loginEmail, email, or Owner alias)
-  const isOwnerAlias =
-    cleanIdentifier === 'info@asthasoftindia.com' ||
-    cleanIdentifier === 'info@hotelnivasa.com' ||
-    cleanIdentifier === 'owner@hotelnivasa.com' ||
-    cleanIdentifier === 'owner@hotelnivasa.com' ||
-   
-    cleanIdentifier === 'own-0001';
-
+  // 0. Lookup in Owner-managed teamMembers directory (by staffId, loginEmail, or email)
   const findMemberInList = (list = []) => (list || []).find((m) => {
     if (!m) return false;
     const mStaffId = String(m.staffId || '').trim().toLowerCase();
     const mLoginEmail = String(m.loginEmail || '').trim().toLowerCase();
     const mEmail = String(m.email || '').trim().toLowerCase();
-    if (isOwnerAlias && m.role === 'Owner') return true;
     return (
       (mStaffId && mStaffId === cleanIdentifier) ||
       (mLoginEmail && (mLoginEmail === cleanIdentifier || mLoginEmail === mappedAuthEmail)) ||
@@ -654,33 +646,7 @@ async function performLoginStaff(idOrEmail, password, teamMembers = []) {
     };
   }
 
-  // 3. Initial default password fallback ONLY when no password has been set in the database yet
-  const matchedDemo = DEMO_STAFF_ACCOUNTS.find(
-    (a) =>
-      a.email.toLowerCase() === cleanIdentifier ||
-      String(a.staffId || '').toLowerCase() === cleanIdentifier ||
-      (isOwnerAlias && a.role === 'Owner')
-  );
-
-  if (matchedDemo) {
-    if (cleanPass === matchedDemo.password) {
-      if (authInst && matchedDemo.email) {
-        try {
-          await signInWithEmailAndPassword(authInst, matchedDemo.email, cleanPass);
-        } catch (authErr) {
-          if (authErr?.code === 'auth/user-not-found' || authErr?.code === 'auth/invalid-credential') {
-            try {
-              await createUserWithEmailAndPassword(authInst, matchedDemo.email, cleanPass);
-            } catch (_) {}
-          }
-        }
-      }
-      return {
-        success: true,
-        staff: matchedMember ? { ...matchedDemo, ...matchedMember } : matchedDemo,
-        email: matchedDemo.email
-      };
-    }
+  if (matchedMember) {
     return { success: false, error: 'Invalid password. Please enter the correct password.' };
   }
 
@@ -752,20 +718,7 @@ export async function changeUserPassword({
       }
       verified = true;
     } else {
-      const matchedDemo = DEMO_STAFF_ACCOUNTS.find(
-        (a) =>
-          (cleanEmail && a.email.toLowerCase() === cleanEmail) ||
-          (cleanStaffId && String(a.staffId || '').toLowerCase() === cleanStaffId) ||
-          (currentUser?.role === 'Owner' && a.role === 'Owner')
-      );
-      const validDemoPasswords = new Set([
-        matchedDemo?.password,
-        currentUser?.password
-      ].filter(Boolean));
-      if (!validDemoPasswords.has(cleanCurrent)) {
-        return { success: false, error: 'Current password is incorrect.' };
-      }
-      verified = true;
+      return { success: false, error: 'Unable to verify current password. Please sign out and sign back in.' };
     }
   }
 

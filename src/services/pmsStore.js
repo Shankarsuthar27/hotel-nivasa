@@ -6933,11 +6933,7 @@ class PMSStore {
 
     const isExplicitOwner =
       merged.role === 'Owner' ||
-      merged.id === 'usr_owner' ||
-      cleanEmail === 'info@hotelnivasa.com' ||
-      cleanEmail === 'owner@hotelnivasa.com' ||
-      cleanEmail === 'owner@hotelastha.com' ||
-      cleanEmail === 'info@asthasoftindia.com';
+      merged.id === 'usr_owner';
 
     const userRole = merged.role || (isExplicitOwner ? 'Owner' : null);
     if (!userRole) {
