@@ -205,30 +205,30 @@ export default function WebsiteBookingsView({
       value: stats.confirmed,
       sub: stats.unassigned > 0 ? `${stats.unassigned} awaiting room` : 'All rooms assigned',
       subColor: stats.unassigned > 0 ? '#d97706' : '#059669',
-      color: '#2563eb',
-      iconBg: '#eff6ff',
-      iconColor: '#2563eb',
-      accent: '#3b82f6',
+      color: '#0f172a',
+      iconBg: '#f8fafc',
+      iconColor: '#475569',
+      accent: '#0f172a',
       icon: CheckCircle2
     },
     {
       label: 'Currently In-House',
       value: stats.inHouse,
       sub: 'Active direct stays',
-      color: '#059669',
-      iconBg: '#ecfdf5',
-      iconColor: '#059669',
-      accent: '#10b981',
+      color: '#0f172a',
+      iconBg: '#f8fafc',
+      iconColor: '#475569',
+      accent: '#0f172a',
       icon: KeyRound
     },
     {
       label: 'Website Revenue',
       value: `₹${stats.revenue.toLocaleString('en-IN')}`,
       sub: stats.avgValue > 0 ? `Avg. ₹${stats.avgValue.toLocaleString('en-IN')} / booking` : 'Direct revenue',
-      color: '#7c3aed',
-      iconBg: '#f5f3ff',
-      iconColor: '#7c3aed',
-      accent: '#8b5cf6',
+      color: '#0f172a',
+      iconBg: '#f8fafc',
+      iconColor: '#475569',
+      accent: '#0f172a',
       icon: TrendingUp
     }
   ];
@@ -296,7 +296,8 @@ export default function WebsiteBookingsView({
                     width: '34px',
                     height: '34px',
                     borderRadius: '10px',
-                    backgroundColor: card.iconBg,
+                    backgroundColor: '#f8fafc',
+                    border: '1px solid #e2e8f0',
                     color: card.iconColor,
                     display: 'flex',
                     alignItems: 'center',
@@ -877,7 +878,7 @@ export default function WebsiteBookingsView({
 
                             {onOpenVoucher && (
                               <motion.button
-                                whileHover={{ y: -1, backgroundColor: '#dbeafe', borderColor: '#93c5fd' }}
+                                whileHover={{ y: -1, backgroundColor: '#f8fafc', borderColor: '#94a3b8' }}
                                 whileTap={{ scale: 0.96 }}
                                 type="button"
                                 onClick={() => onOpenVoucher(res)}
@@ -885,9 +886,9 @@ export default function WebsiteBookingsView({
                                 style={{
                                   padding: '6px 10px',
                                   borderRadius: '8px',
-                                  border: '1px solid #bfdbfe',
-                                  backgroundColor: '#eff6ff',
-                                  color: '#1d4ed8',
+                                  border: '1px solid #cbd5e1',
+                                  backgroundColor: '#ffffff',
+                                  color: '#334155',
                                   fontSize: '0.75rem',
                                   fontWeight: 600,
                                   cursor: 'pointer',
